@@ -73,6 +73,7 @@ export function getGrowthTier(rate) {
  */
 export function computeWhatIfValuation({
   currentEps = 0,
+  startingOwnerEarnings,
   latestFcf = 0,
   marketCap = 0,
   sharesOutstanding = 0,
@@ -93,26 +94,29 @@ export function computeWhatIfValuation({
   const impliedMarketCap =
     sharesOutstanding > 0 && futurePrice > 0 ? futurePrice * sharesOutstanding : 0;
 
-  // Payback Time
+  // Payback Time (starting from Owner Earnings)
+  const startingCashFlow = startingOwnerEarnings ?? latestFcf ?? 0;
   let paybackYears = 0;
-  let runningFcf = latestFcf;
-  let cumulativeFcf = 0;
+  let runningOe = startingCashFlow;
+  let cumulativeOe = 0;
   const projectedSeries = [];
 
-  if (latestFcf > 0) {
+  if (startingCashFlow > 0) {
     for (let yr = 1; yr <= 10; yr += 1) {
-      runningFcf = runningFcf * (1 + safeGr);
-      cumulativeFcf += runningFcf;
+      runningOe = runningOe * (1 + safeGr);
+      cumulativeOe += runningOe;
       let isPayback = false;
-      if (marketCap > 0 && cumulativeFcf >= marketCap && paybackYears === 0) {
+      if (marketCap > 0 && cumulativeOe >= marketCap && paybackYears === 0) {
         paybackYears = yr;
         isPayback = true;
       }
       projectedSeries.push({
         year: yr,
         growth_rate: safeGr,
-        fcf: runningFcf,
-        cumulative_fcf: cumulativeFcf,
+        owner_earnings: runningOe,
+        cumulative_owner_earnings: cumulativeOe,
+        fcf: runningOe,
+        cumulative_fcf: cumulativeOe,
         is_payback_year: isPayback,
       });
     }
@@ -126,7 +130,8 @@ export function computeWhatIfValuation({
     mosPrice,
     impliedMarketCap,
     paybackYears,
-    cumulativeFcf10Y: cumulativeFcf,
+    cumulativeOwnerEarnings10Y: cumulativeOe,
+    cumulativeFcf10Y: cumulativeOe,
     projectedSeries,
   };
 }
@@ -151,7 +156,7 @@ export const GLOSSARY = {
     summary:
       'A conservative growth rate anchored by the lowest valid signal among historical OCF CAGR, analyst forward consensus, revenue growth + 5%, and a 40% cap — then linearly faded toward 12% by Year 10 if starting above 12%.',
     formula: 'min(Hist. OCF CAGR, Fwd Est., Rev CAGR + 5%, 40%) → fade to 12%',
-    benchmark: 'Applied identically to EPS (MOS) and FCF (Payback)',
+    benchmark: 'Applied identically to EPS (MOS) and Owner Earnings (Payback)',
   },
   exitPe: {
     title: 'Conservative Year-10 Exit P/E',
@@ -161,10 +166,10 @@ export const GLOSSARY = {
     benchmark: 'Capped at 30× for mature exit',
   },
   payback: {
-    title: 'Payback Time (FCF)',
+    title: 'Payback Time (Owner Earnings)',
     summary:
-      'The number of years it takes for cumulative projected Free Cash Flow—starting from TTM FCF (falling back to latest FY if unavailable)—to equal the company’s entire current Market Capitalization, treating the stock like buying a private business outright.',
-    formula: 'First Year where Σ Projected FCF (from TTM FCF base) ≥ Market Cap',
+      'The number of years it takes for cumulative projected Owner Earnings—starting from Buffett Owner Earnings (Net Income + D&A − ΔWorking Capital − |CapEx|)—to equal the company’s entire current Market Capitalization, treating the stock like buying a private business outright.',
+    formula: 'First Year where Σ Projected Owner Earnings (from Owner Earnings base) ≥ Market Cap',
     benchmark: 'Pass: ≤ 8 Years · Reasonable: ≤ 10 Years',
   },
   ownersValue: {

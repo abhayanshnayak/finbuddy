@@ -69,11 +69,11 @@ The app must retrieve and calculate data to evaluate management performance, dis
 The app must compute and clearly present pricing models to help the investor understand the fair value and the discounted price (Margin of Safety). **Crucially, the report must show all inputs and step-by-step math followed in the computation so the user can verify the calculations.**
 
 - **Windage Growth Rate:** Average of the growth rates within 1 standard deviation over the past 10 years. This rate must be explicitly displayed as a key input before any calculations.
-- **Payback Time:** Time it takes to get invested principal back using Free Cash Flow (FCF).
-  - **Data Presentation:** The report must include a table with columns for **Year** (1 through 10) and the projected **FCF** for each year.
-  - Calculate the projected per-year FCF for the next 10 years by growing current FCF by the explicitly stated Windage Growth Rate each year.
-  - Calculate 8-year payback: Sum the projected FCF for the first 8 years. If this sum is greater than the current market cap, the company is trading at a discount.
-  - Calculate 10-year payback: Sum the projected FCF for the first 10 years. If this sum is greater than the current market cap, it is trading at a reasonable discount.
+- **Payback Time:** Time it takes to get invested principal back using Buffett Owner Earnings (`Net Income + Depreciation & Amortization − ΔWorking Capital − |CapEx|`) as the starting point.
+  - **Data Presentation:** The report must include a table/chart with columns for **Year** (1 through 10) and the projected **Owner Earnings** (annual and cumulative) for each year.
+  - Calculate the projected per-year Owner Earnings for the next 10 years by growing current Owner Earnings by the explicitly stated Windage Growth Rate (or combined growth schedule) each year.
+  - Calculate 8-year payback: Sum the projected Owner Earnings for the first 8 years. If this sum is greater than the current market cap, the company is trading at a discount.
+  - Calculate 10-year payback: Sum the projected Owner Earnings for the first 10 years. If this sum is greater than the current market cap, it is trading at a reasonable discount.
 - **Margin of Safety (MOS) & Sticker Price Method:** Uses a 15% Minimum Acceptable Rate of Return (MARR). All formulas below must be shown with their evaluated numbers.
   - **Windage PE Ratio:** The lower of `2 × Windage GR` OR the `highest PE in the last 10 years`.
   - **Step 1 (Future EPS):** Current EPS × (1 + Windage GR)¹⁰

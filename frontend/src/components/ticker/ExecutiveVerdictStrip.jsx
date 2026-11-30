@@ -38,7 +38,12 @@ export default function ExecutiveVerdictStrip({ report }) {
   const capRate = Number(valuations.cap_rate) || 0;
   const paybackYears = Number(valuations.payback_time_years) || 0;
   const paybackPass = paybackYears > 0 && paybackYears <= 8;
-  const paybackFcfLabel = valuations.payback_fcf_label || (valuations.payback_fcf_basis === 'TTM' ? 'TTM' : 'FY');
+  const paybackLabel =
+    valuations.payback_label ||
+    valuations.payback_fcf_label ||
+    (valuations.computation_owners_value_details?.fiscal_year
+      ? `FY ${valuations.computation_owners_value_details.fiscal_year}`
+      : 'FY');
   const ownersPass = Boolean(valuations.computation_owners_value_details?.is_undervalued);
 
   const mosDelta = computeValuationDelta(mosPrice, currentPrice);
@@ -153,8 +158,8 @@ export default function ExecutiveVerdictStrip({ report }) {
 
           <p className="text-xs text-ink-secondary">
             {paybackYears > 0
-              ? `Cumulative FCF (${paybackFcfLabel} base) recovers Market Cap in Year ${paybackYears}`
-              : `10Y projected FCF (${paybackFcfLabel} base) does not recover current Market Cap`}
+              ? `Cumulative Owner Earnings (${paybackLabel} base) recovers Market Cap in Year ${paybackYears}`
+              : `10Y projected Owner Earnings (${paybackLabel} base) does not recover current Market Cap`}
           </p>
         </div>
 

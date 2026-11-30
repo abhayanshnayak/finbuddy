@@ -318,12 +318,18 @@ def test_computeReportFromRawHyperGrowthStock_appliesCombinedAnchorDecayToMosAnd
     # MOS price stays realistic (~$64) instead of exaggerated ($1,500+)
     assert 50.0 < valuations["margin_of_safety_price"] < 80.0
 
-    # Payback Time uses the exact same decaying schedule
-    fcf_rows = valuations["projected_fcf_per_year"]
-    assert len(fcf_rows) == 10
-    assert fcf_rows[0]["growth_rate"] == pytest.approx(0.32)
-    assert fcf_rows[-1]["growth_rate"] == pytest.approx(0.12)
-    assert fcf_rows[-1]["cumulative_fcf"] > fcf_rows[0]["cumulative_fcf"]
+    # Payback Time starts from Owner Earnings (72B + 1.8B - 3.2B = 70.6B) and uses the exact same decaying schedule
+    expected_oe = 72e9 + 1.8e9 - 3.2e9
+    assert valuations["payback_starting_metric"] == "owner_earnings"
+    assert valuations["payback_starting_owner_earnings"] == pytest.approx(expected_oe)
+    oe_rows = valuations["projected_owner_earnings_per_year"]
+    assert len(oe_rows) == 10
+    assert oe_rows[0]["growth_rate"] == pytest.approx(0.32)
+    assert oe_rows[-1]["growth_rate"] == pytest.approx(0.12)
+    assert oe_rows[0]["owner_earnings"] == pytest.approx(expected_oe * 1.32)
+    assert oe_rows[-1]["cumulative_owner_earnings"] > oe_rows[0]["cumulative_owner_earnings"]
+    assert valuations["projected_fcf_per_year"] == oe_rows
+    assert "owner earnings" in valuations["computation_payback_details"].lower()
     assert "linearly faded" in valuations["computation_payback_details"].lower()
 
 
@@ -678,7 +684,7 @@ def test_computeBig4TtmReconciliation_prefersNewerMetricsAndDirectXbrlWhenSamePe
     assert same_period_ttm["book_value"]["value"] == pytest.approx(613.601e9)
 
 
-def test_computeReportFromRawTtmMetrics_drivesRuleOf40DebtPayoffAndPaybackFromTtm(calculator):
+def test_computeReportFromRawTtmMetrics_drivesRuleOf40AndDebtPayoffFromTtmWhilePaybackUsesOwnerEarnings(calculator):
     raw_data = {
         "ticker": "NVDA",
         "profile": {"name": "NVIDIA Corp", "shareOutstanding": 24100},
@@ -730,14 +736,22 @@ def test_computeReportFromRawTtmMetrics_drivesRuleOf40DebtPayoffAndPaybackFromTt
 
     expected_ttm_fcf = 3025273.0 * 1e6 / 20.3417
     expected_ttm_rev = 3025273.0 * 1e6 / 8.3616
+    expected_fy26_oe = 120.1e9 - 5.0e9  # NI + D&A(0) - ΔWC(0) - |CapEx|
 
-    # 1. Payback Time starts from TTM FCF (~$148.7B, not FY26 ~$97.7B)
-    assert vals["payback_fcf_basis"] == "TTM"
-    assert vals["payback_fcf_label"] == "TTM (Oct 2026)"
-    assert vals["payback_starting_fcf"] == pytest.approx(expected_ttm_fcf, rel=1e-4)
-    assert "TTM (Oct 2026)" in vals["computation_payback_details"]
-    yr1_rate = vals["projected_fcf_per_year"][0]["growth_rate"]
-    assert vals["projected_fcf_per_year"][0]["fcf"] == pytest.approx(expected_ttm_fcf * (1 + yr1_rate), rel=1e-4)
+    # 1. Payback Time starts from Owner Earnings (FY 2026 = $115.1B), NOT TTM FCF (~$148.7B)
+    assert vals["payback_starting_metric"] == "owner_earnings"
+    assert vals["payback_basis"] == "FY"
+    assert vals["payback_label"] == "FY 2026"
+    assert vals["payback_starting_owner_earnings"] == pytest.approx(expected_fy26_oe, rel=1e-4)
+    assert vals["payback_starting_fcf"] == pytest.approx(expected_fy26_oe, rel=1e-4)
+    assert "FY 2026 Owner Earnings" in vals["computation_payback_details"]
+    yr1_rate = vals["projected_owner_earnings_per_year"][0]["growth_rate"]
+    assert vals["projected_owner_earnings_per_year"][0]["owner_earnings"] == pytest.approx(
+        expected_fy26_oe * (1 + yr1_rate), rel=1e-4
+    )
+    assert vals["projected_fcf_per_year"][0]["fcf"] == pytest.approx(
+        expected_fy26_oe * (1 + yr1_rate), rel=1e-4
+    )
 
     # 2. Debt Payoff Years uses Total Debt / TTM FCF
     assert derived["debt_payoff_years"] == pytest.approx(10e9 / expected_ttm_fcf, rel=1e-4)
@@ -795,17 +809,76 @@ def test_computeTtmCashFlowAndGrowthNegativeFcf_rejectsStalePositivePfcfRatio(ca
     assert cf_growth["free_cash_flow"]["value"] < 0
     assert cf_growth["free_cash_flow"]["value"] == pytest.approx(-0.2299 * 10757.11e6)
 
-    # Must NOT fall back to older positive FY25 FCF when TTM FCF is known negative!
+    # Debt Payoff and Rule of 40 must NOT fall back to older positive FY25 FCF when TTM FCF is known negative!
     report = compute_report_from_raw(raw_data, calculator)
     vals = report["financials"]["valuations"]
     derived = report["financials"]["derived_metrics"]
-    assert vals["payback_fcf_basis"] == "TTM"
-    assert vals["payback_starting_fcf"] < 0
+    assert vals["payback_starting_metric"] == "owner_earnings"
+    assert vals["payback_starting_owner_earnings"] < 0
     assert vals["payback_time_years"] == 0
     assert derived["computation_debt_payoff_details"]["basis"] == "TTM"
     assert derived["computation_debt_payoff_details"]["fcf_used"] < 0
     assert derived["computation_rule_of_40_details"]["basis"] == "TTM"
     assert derived["computation_rule_of_40_details"]["fcf_margin"] < 0
+
+
+def test_computeReportFromRawPaybackTime_usesOwnerEarningsIncludingWorkingCapitalAndDoesNotFallbackToFcf(calculator):
+    # Case 1: Positive Owner Earnings with D&A and ΔWorking Capital distinct from FCF
+    # FCF = OCF (150B) - CapEx (20B) = 130B; Owner Earnings = NI (90B) + D&A (15B) - ΔWC (5B) - CapEx (20B) = 80B
+    # Growth = 10% flat (OCF grew 10% from 2023 to 2024), Market Cap = $400B ->
+    # Yr1=88, Yr2=96.8 (cum=184.8), Yr3=106.48 (cum=291.28), Yr4=117.128 (cum=408.408 >= 400B) -> Year 4
+    # (Whereas starting from FCF 130B would have reached $400B in Year 3!)
+    raw_positive_oe = {
+        "ticker": "ACME",
+        "profile": {"name": "Acme Corp", "shareOutstanding": 4000},
+        "metrics": {"metric": {"marketCapitalization": 400000}},
+        "financials": {
+            "history": {
+                "revenue": [{"year": 2023, "value": 450e9}, {"year": 2024, "value": 500e9}],
+                "operating_cash_flow": [
+                    {"year": 2023, "value": 150e9 / 1.10},
+                    {"year": 2024, "value": 150e9},
+                ],
+                "net_income": [{"year": 2024, "value": 90e9}],
+                "da": [{"year": 2024, "value": 15e9}],
+                "working_capital_change": [{"year": 2024, "value": 5e9, "source": "balance_sheet"}],
+                "capex": [{"year": 2024, "value": -20e9}],
+            }
+        },
+        "price_at_storage": 100.0,
+    }
+    report = compute_report_from_raw(raw_positive_oe, calculator)
+    vals = report["financials"]["valuations"]
+    assert vals["owner_earnings"] == pytest.approx(80e9)
+    assert vals["payback_starting_owner_earnings"] == pytest.approx(80e9)
+    assert vals["payback_label"] == "FY 2024"
+    assert vals["payback_time_years"] == 4
+    assert vals["projected_owner_earnings_per_year"][0]["owner_earnings"] == pytest.approx(88e9)
+    assert vals["projected_owner_earnings_per_year"][3]["cumulative_owner_earnings"] == pytest.approx(408.408e9)
+
+    # Case 2: Positive FCF ($50B) but NEGATIVE Owner Earnings (-$10B) -> must NOT fall back to FCF
+    raw_negative_oe = {
+        "ticker": "NEG",
+        "profile": {"name": "Neg OE Corp", "shareOutstanding": 1000},
+        "metrics": {"metric": {"marketCapitalization": 100000, "pfcfShareTTM": 2.0}},
+        "financials": {
+            "history": {
+                "operating_cash_flow": [{"year": 2023, "value": 60e9}, {"year": 2024, "value": 70e9}],
+                "net_income": [{"year": 2024, "value": 10e9}],
+                "da": [{"year": 2024, "value": 5e9}],
+                "working_capital_change": [{"year": 2024, "value": 5e9, "source": "balance_sheet"}],
+                "capex": [{"year": 2024, "value": -20e9}],
+            }
+        },
+        "price_at_storage": 100.0,
+    }
+    report_neg = compute_report_from_raw(raw_negative_oe, calculator)
+    vals_neg = report_neg["financials"]["valuations"]
+    assert vals_neg["owner_earnings"] == pytest.approx(-10e9)
+    assert vals_neg["payback_starting_owner_earnings"] == pytest.approx(-10e9)
+    assert vals_neg["payback_time_years"] == 0
+    assert vals_neg["projected_owner_earnings_per_year"] == []
+    assert "zero or negative" in vals_neg["computation_payback_details"].lower()
 
 
 

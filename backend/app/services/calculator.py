@@ -590,16 +590,17 @@ class FinancialCalculator:
 
     def calculate_payback_time(
         self,
-        current_fcf: float,
+        owner_earnings: float,
         windage_gr: float,
         market_cap: float,
-        fcf_year: str = "TTM",
+        period_label: str = "FY",
         yearly_growth_rates: Optional[List[float]] = None,
         growth_projection: Optional[Dict[str, Any]] = None,
-    ) -> tuple[int, List[Dict[str, float]], str]:
-        """Method B: Payback Time (FCF) supporting flat or combined decaying growth schedules."""
-        if current_fcf <= 0:
-            return 0, [], "Current FCF is zero or negative."
+    ) -> tuple[int, List[Dict[str, Any]], str]:
+        """Method B: Payback Time (Owner Earnings) supporting flat or combined decaying growth schedules."""
+        label = str(period_label) if period_label else "FY"
+        if owner_earnings <= 0:
+            return 0, [], f"Starting Owner Earnings ({label}) is zero or negative."
 
         rates = (
             list(yearly_growth_rates)
@@ -607,68 +608,71 @@ class FinancialCalculator:
             else [windage_gr] * 10
         )
 
-        projected_fcf = []
-        accumulated_fcf = 0.0
+        projected_cash_flows = []
+        accumulated_oe = 0.0
         payback_years = 0
-        running_fcf = float(current_fcf)
+        running_oe = float(owner_earnings)
 
         for year in range(1, 11):
             yr_rate = float(rates[year - 1])
-            running_fcf = running_fcf * (1.0 + yr_rate)
-            accumulated_fcf += running_fcf
+            running_oe = running_oe * (1.0 + yr_rate)
+            accumulated_oe += running_oe
             is_payback_year = False
-            if market_cap > 0 and accumulated_fcf >= market_cap and payback_years == 0:
+            if market_cap > 0 and accumulated_oe >= market_cap and payback_years == 0:
                 payback_years = year
                 is_payback_year = True
 
-            projected_fcf.append({
+            projected_cash_flows.append({
                 "year": year,
                 "growth_rate": yr_rate,
-                "fcf": running_fcf,
-                "cumulative_fcf": accumulated_fcf,
+                "owner_earnings": running_oe,
+                "cumulative_owner_earnings": accumulated_oe,
+                # Legacy aliases preserved for backward compatibility
+                "fcf": running_oe,
+                "cumulative_fcf": accumulated_oe,
                 "is_payback_year": is_payback_year,
             })
 
-        def format_large(num):
-            abs_num = abs(num)
-            if abs_num >= 1e12:
-                return f"{num/1e12:.1f}T"
-            elif abs_num >= 1e9:
-                return f"{num/1e9:.1f}B"
-            elif abs_num >= 1e6:
-                return f"{num/1e6:.1f}M"
-            else:
-                return f"{num:.2f}"
-
-        rationale = f"1. Start with {fcf_year} Free Cash Flow (FCF) of ${format_large(current_fcf)}.\n"
+        rationale = f"1. Start with {label} Owner Earnings of {self._format_currency(owner_earnings)}.\n"
         if growth_projection:
             start_r = growth_projection["start_rate"]
             term_r = growth_projection["terminal_rate"]
             eff_r = growth_projection["effective_cagr"]
             if growth_projection.get("decay_applied"):
                 rationale += (
-                    f"2. Compound FCF over 10 years using combined growth: anchored at {start_r:.1%} "
+                    f"2. Compound Owner Earnings over 10 years using combined growth: anchored at {start_r:.1%} "
                     f"({growth_projection['anchor_label']}) and linearly faded to {term_r:.1%} by Year 10 "
                     f"(effective 10Y CAGR: {eff_r:.1%}).\n"
                 )
             elif growth_projection.get("was_anchored"):
                 rationale += (
-                    f"2. Compound FCF at a flat {start_r:.1%} (anchored from {growth_projection['raw_historical_rate']:.1%} "
+                    f"2. Compound Owner Earnings at a flat {start_r:.1%} (anchored from {growth_projection['raw_historical_rate']:.1%} "
                     f"via {growth_projection['anchor_label']}).\n"
                 )
             else:
-                rationale += f"2. Project FCF for the next 10 years at a flat {start_r:.2%} annual growth rate.\n"
+                rationale += f"2. Project Owner Earnings for the next 10 years at a flat {start_r:.2%} annual growth rate.\n"
         else:
-            rationale += f"2. Project FCF for the next 10 years by applying the Windage Growth Rate of {windage_gr:.2%}.\n"
+            rationale += f"2. Project Owner Earnings for the next 10 years by applying the Windage Growth Rate of {windage_gr:.2%}.\n"
 
-        rationale += "3. Accumulate these projected FCF values year by year.\n"
+        rationale += "3. Accumulate these projected Owner Earnings values year by year.\n"
 
-        if payback_years == 0:
-            rationale += f"4. The accumulated FCF over 10 years (${format_large(accumulated_fcf)}) does not reach the Market Cap of ${format_large(market_cap)}."
+        if market_cap <= 0:
+            rationale += (
+                f"4. Market Cap is unavailable to determine payback year "
+                f"(10Y total projected Owner Earnings: {self._format_currency(accumulated_oe)})."
+            )
+        elif payback_years == 0:
+            rationale += (
+                f"4. The accumulated Owner Earnings over 10 years ({self._format_currency(accumulated_oe)}) "
+                f"does not reach the Market Cap of {self._format_currency(market_cap)}."
+            )
         else:
-            rationale += f"4. The accumulated FCF reaches the Market Cap of ${format_large(market_cap)} by Year {payback_years} (10Y total: ${format_large(accumulated_fcf)})."
+            rationale += (
+                f"4. The accumulated Owner Earnings reaches the Market Cap of {self._format_currency(market_cap)} "
+                f"by Year {payback_years} (10Y total: {self._format_currency(accumulated_oe)})."
+            )
 
-        return payback_years, projected_fcf, rationale
+        return payback_years, projected_cash_flows, rationale
 
     def calculate_margin_of_safety(
         self,

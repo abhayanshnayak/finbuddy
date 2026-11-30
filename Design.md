@@ -158,8 +158,10 @@ We need to cache stock symbols for the autocomplete feature, and crucially, stor
                 "step_4_mos_price": "Sticker Price (119.72) / 2 = 59.86"
               },
               "payback_time_years": 8,
-              "projected_fcf_per_year": [{"year": 1, "fcf": 123}, {"year": 2, "fcf": 137}, {"year": 8, "fcf": 272}],
-              "computation_payback_details": "Accumulated projected FCF reaches 1,500 by Year 8, which exceeds the current Market Cap.",
+              "payback_starting_metric": "owner_earnings",
+              "payback_starting_owner_earnings": 96000000000,
+              "projected_owner_earnings_per_year": [{"year": 1, "owner_earnings": 107520000000}, {"year": 2, "owner_earnings": 120422400000}, {"year": 8, "owner_earnings": 237692464896}],
+              "computation_payback_details": "Accumulated projected Owner Earnings reaches the Market Cap by Year 8.",
               "owner_earnings": 94000000000,
               "owners_value": 940000000000,
               "owners_value_per_share": 62.67,

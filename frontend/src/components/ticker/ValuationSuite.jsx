@@ -54,17 +54,25 @@ export default function ValuationSuite({ report, onOpenAudit }) {
   const [simPe, setSimPe] = useState(defaultPe);
   const [simMarrPct, setSimMarrPct] = useState(defaultMarrPct);
 
-  // Starting FCF for What-If sensitivity workbench (prefers TTM FCF when available)
-  const latestFcf =
+  const paybackProjections =
+    valuations.projected_owner_earnings_per_year ||
+    valuations.projected_fcf_per_year ||
+    [];
+
+  // Starting Owner Earnings for Payback Time & What-If sensitivity workbench
+  const startingOwnerEarnings =
+    valuations.payback_starting_owner_earnings ??
+    valuations.owner_earnings ??
+    ownersValueDetails?.owner_earnings ??
     valuations.payback_starting_fcf ??
-    derived.computation_rule_of_40_details?.latest_fcf ??
-    (valuations.projected_fcf_per_year?.[0]
-      ? valuations.projected_fcf_per_year[0].fcf /
-        (1 + (valuations.projected_fcf_per_year[0].growth_rate ?? valuations.windage_growth_rate_used ?? 0))
+    (paybackProjections[0]
+      ? (paybackProjections[0].owner_earnings ?? paybackProjections[0].fcf) /
+        (1 + (paybackProjections[0].growth_rate ?? valuations.windage_growth_rate_used ?? 0))
       : 0);
-  const paybackFcfBasis = valuations.payback_fcf_basis || 'FY';
-  const paybackIsTtm = paybackFcfBasis === 'TTM';
-  const paybackFcfLabel = valuations.payback_fcf_label || (paybackIsTtm ? 'TTM' : 'FY');
+  const paybackLabel =
+    valuations.payback_label ||
+    valuations.payback_fcf_label ||
+    (ownersValueDetails?.fiscal_year ? `FY ${ownersValueDetails.fiscal_year}` : 'FY');
 
   const r40Details = derived.computation_rule_of_40_details;
   const r40IsTtm = r40Details?.basis === 'TTM';
@@ -79,14 +87,14 @@ export default function ValuationSuite({ report, onOpenAudit }) {
     () =>
       computeWhatIfValuation({
         currentEps,
-        latestFcf,
+        startingOwnerEarnings,
         marketCap,
         sharesOutstanding: sharesOut,
         growthRate: simGrPct / 100,
         exitPe: simPe,
         marr: simMarrPct / 100,
       }),
-    [currentEps, latestFcf, marketCap, sharesOut, simGrPct, simPe, simMarrPct]
+    [currentEps, startingOwnerEarnings, marketCap, sharesOut, simGrPct, simPe, simMarrPct]
   );
 
   const simDelta = computeValuationDelta(whatIf.mosPrice, currentPrice);
@@ -102,10 +110,10 @@ export default function ValuationSuite({ report, onOpenAudit }) {
   };
 
   // Prepare Payback Chart data
-  const paybackChartData = (valuations.projected_fcf_per_year || []).map((p) => ({
+  const paybackChartData = paybackProjections.map((p) => ({
     year: `Y${p.year}`,
-    fcf: p.fcf,
-    cumulative: p.cumulative_fcf,
+    ownerEarnings: p.owner_earnings ?? p.fcf,
+    cumulative: p.cumulative_owner_earnings ?? p.cumulative_fcf,
     growthPct: Number(((p.growth_rate ?? valuations.windage_growth_rate_used ?? 0) * 100).toFixed(1)),
     isPayback: p.is_payback_year || (valuations.payback_time_years > 0 && p.year === valuations.payback_time_years),
   }));
@@ -290,14 +298,14 @@ export default function ValuationSuite({ report, onOpenAudit }) {
               <div className="p-3.5 rounded-lg bg-subtle border border-line">
                 <span className="text-xs text-ink-muted block">Simulated Payback</span>
                 <span className="text-lg font-bold font-mono text-ink num block mt-0.5">
-                  {latestFcf > 0
+                  {startingOwnerEarnings > 0
                     ? whatIf.paybackYears > 0
                       ? `${whatIf.paybackYears} Years`
                       : '10+ Years'
                     : 'N/A'}
                 </span>
                 <span className="text-xs text-ink-muted block mt-1 font-mono num">
-                  Base: {paybackFcfLabel} FCF
+                  Base: {paybackLabel} OE
                 </span>
               </div>
 
@@ -513,14 +521,8 @@ export default function ValuationSuite({ report, onOpenAudit }) {
                   <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                     Principal Recovery
                   </span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
-                      paybackIsTtm
-                        ? 'bg-sky-500/10 border-sky-500/25 text-sky-700 dark:text-sky-300'
-                        : 'bg-surface border-line text-ink-muted'
-                    }`}
-                  >
-                    {paybackFcfLabel} FCF
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border bg-violet-500/10 border-violet-500/25 text-violet-700 dark:text-violet-300">
+                    {paybackLabel} Owner Earnings
                   </span>
                 </div>
                 <span className="text-3xl font-bold font-mono text-brand num">
@@ -551,7 +553,7 @@ export default function ValuationSuite({ report, onOpenAudit }) {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-ink-muted">
                     <span className="font-mono num">
-                      Start FCF ({paybackFcfLabel}): {formatSignedCurrency(latestFcf)}
+                      Start Owner Earnings ({paybackLabel}): {formatSignedCurrency(startingOwnerEarnings)}
                     </span>
                     <span className="font-mono num">
                       Mkt Cap: ${formatLargeNumber(marketCap)}
@@ -586,7 +588,9 @@ export default function ValuationSuite({ report, onOpenAudit }) {
                           }}
                           formatter={(val, name) => [
                             formatSignedCurrency(val),
-                            name === 'fcf' ? 'Annual FCF' : 'Cumulative FCF',
+                            name === 'ownerEarnings'
+                              ? 'Annual Owner Earnings'
+                              : 'Cumulative Owner Earnings',
                           ]}
                         />
                         {marketCap > 0 && (
@@ -605,7 +609,7 @@ export default function ValuationSuite({ report, onOpenAudit }) {
                           />
                         )}
                         <Bar
-                          dataKey="fcf"
+                          dataKey="ownerEarnings"
                           fill="#3b82f6"
                           fillOpacity={0.75}
                           radius={[3, 3, 0, 0]}
@@ -629,16 +633,22 @@ export default function ValuationSuite({ report, onOpenAudit }) {
                       <tr>
                         <th className="p-2 text-center font-semibold">Yr</th>
                         <th className="p-2 text-right font-semibold">GR</th>
-                        <th className="p-2 text-right font-semibold">Proj. FCF</th>
-                        <th className="p-2 text-right font-semibold">Cumul. FCF</th>
+                        <th className="p-2 text-right font-semibold" title="Projected Annual Owner Earnings">
+                          Proj. OE
+                        </th>
+                        <th className="p-2 text-right font-semibold" title="Cumulative Projected Owner Earnings">
+                          Cumul. OE
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
-                      {valuations.projected_fcf_per_year.map((proj) => {
+                      {paybackProjections.map((proj) => {
                         const isPaybackRow =
                           proj.is_payback_year ||
                           (valuations.payback_time_years > 0 &&
                             proj.year === valuations.payback_time_years);
+                        const annualOe = proj.owner_earnings ?? proj.fcf;
+                        const cumulativeOe = proj.cumulative_owner_earnings ?? proj.cumulative_fcf;
                         return (
                           <tr
                             key={proj.year}
@@ -656,11 +666,11 @@ export default function ValuationSuite({ report, onOpenAudit }) {
                               )}
                             </td>
                             <td className="p-2 text-right font-mono num">
-                              {formatSignedCurrency(proj.fcf)}
+                              {formatSignedCurrency(annualOe)}
                             </td>
                             <td className="p-2 text-right font-mono num">
-                              {proj.cumulative_fcf !== undefined
-                                ? formatSignedCurrency(proj.cumulative_fcf)
+                              {cumulativeOe !== undefined
+                                ? formatSignedCurrency(cumulativeOe)
                                 : '—'}
                             </td>
                           </tr>
@@ -672,7 +682,7 @@ export default function ValuationSuite({ report, onOpenAudit }) {
               )
             ) : (
               <div className="p-4 rounded-lg bg-subtle/60 border border-line text-xs text-ink-muted">
-                {paybackFcfLabel} Free Cash Flow ({formatSignedCurrency(latestFcf)}) is zero or negative; a positive FCF payback projection cannot be computed.
+                {paybackLabel} Owner Earnings ({formatSignedCurrency(startingOwnerEarnings)}) is zero or negative; a positive Owner Earnings payback projection cannot be computed.
               </div>
             )}
           </div>

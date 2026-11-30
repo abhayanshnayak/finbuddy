@@ -368,23 +368,26 @@ def test_paybackTimeAndMos_applyCombinedDecayScheduleConsistently(calculator):
     )
     yearly_rates = [item["rate"] for item in proj["yearly_schedule"]]
 
-    # Payback Time with decaying FCF schedule
-    payback_years, projected_fcf, rationale = calculator.calculate_payback_time(
-        current_fcf=60e9,
+    # Payback Time with decaying Owner Earnings schedule
+    payback_years, projected_oe, rationale = calculator.calculate_payback_time(
+        owner_earnings=60e9,
         windage_gr=proj["effective_cagr"],
         market_cap=1000e9,
-        fcf_year="2025",
+        period_label="FY 2025",
         yearly_growth_rates=yearly_rates,
         growth_projection=proj,
     )
 
-    assert len(projected_fcf) == 10
-    assert projected_fcf[0]["growth_rate"] == pytest.approx(0.32)
-    assert projected_fcf[-1]["growth_rate"] == pytest.approx(0.12)
-    assert projected_fcf[0]["fcf"] == pytest.approx(60e9 * 1.32)
+    assert len(projected_oe) == 10
+    assert projected_oe[0]["growth_rate"] == pytest.approx(0.32)
+    assert projected_oe[-1]["growth_rate"] == pytest.approx(0.12)
+    assert projected_oe[0]["owner_earnings"] == pytest.approx(60e9 * 1.32)
+    assert projected_oe[0]["fcf"] == pytest.approx(60e9 * 1.32)
     assert payback_years > 0
-    assert projected_fcf[payback_years - 1]["is_payback_year"] is True
-    assert projected_fcf[payback_years - 1]["cumulative_fcf"] >= 1000e9
+    assert projected_oe[payback_years - 1]["is_payback_year"] is True
+    assert projected_oe[payback_years - 1]["cumulative_owner_earnings"] >= 1000e9
+    assert projected_oe[payback_years - 1]["cumulative_fcf"] >= 1000e9
+    assert "FY 2025 Owner Earnings" in rationale
     assert "linearly faded" in rationale.lower()
 
     # MOS with decaying EPS schedule and conservative 24x exit PE
@@ -403,6 +406,45 @@ def test_paybackTimeAndMos_applyCombinedDecayScheduleConsistently(calculator):
     assert mos_details["future_eps"] == pytest.approx(expected_future_eps)
     assert mos_details["implied_future_market_cap"] == pytest.approx(expected_future_eps * 24.0 * 24.5e9)
     assert "Linear Fade: 32.0% → 12.0%" in mos_details["step_1_future_eps"]
+
+
+def test_calculatePaybackTimeOwnerEarnings_handlesPositiveExceeding10YAndNonPositive(calculator):
+    # Flat 10% growth from $100B Owner Earnings vs $500B Market Cap:
+    # Yr1=110, Yr2=121 (cum=231), Yr3=133.1 (cum=364.1), Yr4=146.41 (cum=510.51 >= 500) -> Year 4
+    years, rows, rationale = calculator.calculate_payback_time(
+        owner_earnings=100e9,
+        windage_gr=0.10,
+        market_cap=500e9,
+        period_label="FY 2024",
+    )
+    assert years == 4
+    assert len(rows) == 10
+    assert rows[3]["is_payback_year"] is True
+    assert rows[3]["cumulative_owner_earnings"] == pytest.approx(510.51e9)
+    assert "FY 2024 Owner Earnings of $100.00B" in rationale
+    assert "by Year 4" in rationale
+
+    # Market Cap too high to recover in 10 years -> payback_years == 0
+    years_long, rows_long, rationale_long = calculator.calculate_payback_time(
+        owner_earnings=10e9,
+        windage_gr=0.05,
+        market_cap=500e9,
+        period_label="FY 2024",
+    )
+    assert years_long == 0
+    assert len(rows_long) == 10
+    assert "does not reach the Market Cap" in rationale_long
+
+    # Non-positive Owner Earnings -> returns 0 and empty schedule
+    years_neg, rows_neg, rationale_neg = calculator.calculate_payback_time(
+        owner_earnings=-25e6,
+        windage_gr=0.10,
+        market_cap=500e6,
+        period_label="FY 2024",
+    )
+    assert years_neg == 0
+    assert rows_neg == []
+    assert "Owner Earnings (FY 2024) is zero or negative" in rationale_neg
 
 
 

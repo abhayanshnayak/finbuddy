@@ -830,11 +830,17 @@ def compute_report_from_raw(raw_data: dict, calc: FinancialCalculator) -> dict:
         working_capital_source=latest_wc_source,
     )
     owners_value_details["history"] = owner_earnings_history[-10:]
-    payback_years, projected_fcf, payback_rationale = calc.calculate_payback_time(
-        latest_fcf,
+
+    payback_oe_basis = "FY"
+    payback_oe_period = str(latest_oe_year) if latest_ni_item is not None else None
+    payback_oe_label = f"FY {latest_oe_year}" if latest_ni_item is not None else "FY"
+    payback_oe_source = "xbrl_annual" if latest_ni_item is not None else "unavailable"
+
+    payback_years, projected_payback, payback_rationale = calc.calculate_payback_time(
+        owner_earnings,
         windage_gr,
         market_cap,
-        str(latest_fcf_year),
+        payback_oe_label,
         yearly_growth_rates=yearly_growth_rates,
         growth_projection=growth_projection,
     )
@@ -921,12 +927,20 @@ def compute_report_from_raw(raw_data: dict, calc: FinancialCalculator) -> dict:
                 "computation_windage_details": computation_windage_details,
                 "computation_growth_projection": growth_projection,
                 "payback_time_years": payback_years,
-                "payback_starting_fcf": latest_fcf,
-                "payback_fcf_basis": fcf_basis,
-                "payback_fcf_period": fcf_period,
-                "payback_fcf_label": latest_fcf_year,
-                "payback_fcf_source": fcf_source,
-                "projected_fcf_per_year": projected_fcf,
+                "payback_starting_metric": "owner_earnings",
+                "payback_starting_owner_earnings": owner_earnings,
+                "payback_basis": payback_oe_basis,
+                "payback_period": payback_oe_period,
+                "payback_label": payback_oe_label,
+                "payback_source": payback_oe_source,
+                "projected_owner_earnings_per_year": projected_payback,
+                # Legacy aliases preserved for backward compatibility
+                "payback_starting_fcf": owner_earnings,
+                "payback_fcf_basis": payback_oe_basis,
+                "payback_fcf_period": payback_oe_period,
+                "payback_fcf_label": payback_oe_label,
+                "payback_fcf_source": payback_oe_source,
+                "projected_fcf_per_year": projected_payback,
                 "computation_payback_details": payback_rationale,
                 "owner_earnings": owner_earnings,
                 "owners_value": owners_value_details["owners_value"],
