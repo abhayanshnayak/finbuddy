@@ -262,7 +262,12 @@ def upsert_favorite(
         update_data["last_known_price"] = req.last_known_price
 
     # Fill missing company metadata from cached companies collection when available
-    if "name" not in update_data or "industry" not in update_data or "last_known_price" not in update_data:
+    if (
+        "name" not in update_data
+        or "industry" not in update_data
+        or "last_known_price" not in update_data
+        or "model_mos_price" not in update_data
+    ):
         cached_company = db.get_company_data(norm_ticker) or {}
         if "name" not in update_data and cached_company.get("name"):
             update_data["name"] = cached_company["name"]
@@ -272,6 +277,11 @@ def upsert_favorite(
             cached_price = _to_positive_float(cached_company.get("price_at_storage"))
             if cached_price is not None:
                 update_data["last_known_price"] = round(cached_price, 4)
+        if "model_mos_price" not in update_data:
+            cached_valuations = (cached_company.get("financials") or {}).get("valuations") or {}
+            cached_mos = _to_positive_float(cached_valuations.get("margin_of_safety_price"))
+            if cached_mos is not None:
+                update_data["model_mos_price"] = round(cached_mos, 4)
 
     try:
         saved = db.upsert_user_favorite(user.uid, norm_ticker, update_data)

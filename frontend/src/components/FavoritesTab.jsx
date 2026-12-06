@@ -655,7 +655,7 @@ export default function FavoritesTab() {
                 <span>Star Any Stock</span>
               </div>
               <p className="text-xs text-ink-muted leading-relaxed">
-                Bookmark equities straight from the header of any per-stock research report.
+                Bookmark equities directly from Curated Lists or the header of any per-stock research report.
               </p>
             </div>
             <div className="rounded-xl bg-subtle/60 border border-line p-4 space-y-1">

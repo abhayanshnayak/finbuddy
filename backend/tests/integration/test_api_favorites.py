@@ -285,3 +285,51 @@ def test_delete_favorite_and_invalid_ticker(mocker):
         headers={"Authorization": "Bearer valid-token"},
     )
     assert invalid.status_code == 400
+
+
+def test_upsert_favorite_backfills_model_mos_price_from_cached_company(mocker):
+    _mock_authenticated_user(mocker, uid="uid-curated-fav")
+
+    mock_db = MagicMock()
+    mock_db.get_company_data.return_value = {
+        "name": "ASML Holding",
+        "industry": "Semiconductors",
+        "price_at_storage": 900.0,
+        "financials": {
+            "valuations": {
+                "margin_of_safety_price": 725.5,
+            }
+        },
+    }
+    mock_db.upsert_user_favorite.return_value = {
+        "ticker": "ASML",
+        "name": "ASML Holding",
+        "industry": "Semiconductors",
+        "margin_of_safety_price": None,
+        "model_mos_price": 725.5,
+        "last_known_price": 900.0,
+    }
+    mocker.patch("app.api.endpoints.favorites.db", mock_db)
+
+    mock_finnhub = MagicMock()
+    mock_finnhub.get_quote.return_value = {"c": 910.0, "dp": 1.1}
+    mocker.patch("app.api.endpoints.favorites.finnhub", mock_finnhub)
+
+    response = client.put(
+        "/api/favorites/ASML",
+        json={"name": "ASML Holding", "industry": "Semiconductors", "last_known_price": 900.0},
+        headers={"Authorization": "Bearer valid-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["model_mos_price"] == 725.5
+    mock_db.upsert_user_favorite.assert_called_once_with(
+        "uid-curated-fav",
+        "ASML",
+        {
+            "name": "ASML Holding",
+            "industry": "Semiconductors",
+            "last_known_price": 900.0,
+            "model_mos_price": 725.5,
+        },
+    )

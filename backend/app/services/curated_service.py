@@ -871,6 +871,7 @@ class CuratedListService:
                 "established_count": established_count,
                 "future_potential_count": future_count,
                 "preview_tickers": [c["ticker"] for c in companies[:6]],
+                "tickers": [c["ticker"].upper() for c in companies],
                 "supply_chain_stages": [
                     {
                         "id": b["id"],

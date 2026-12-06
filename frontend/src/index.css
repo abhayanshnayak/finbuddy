@@ -421,6 +421,22 @@
   background-color: rgb(var(--bg-subtle-rgb) / 0.6);
 }
 
+.sc-curated-table tbody tr[data-favorited="true"] th {
+  background-color: color-mix(in srgb, rgb(245 158 11) 5%, var(--bg-surface));
+  box-shadow: inset 3px 0 0 rgb(245 158 11 / 0.85);
+}
+
+.sc-curated-table tbody tr[data-favorited="true"]:hover th {
+  background-color: color-mix(in srgb, rgb(245 158 11) 9%, var(--bg-surface));
+}
+
+@media (pointer: coarse) {
+  .sc-favorite-toggle-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
+
 @container (width < 880px) {
   .sc-curated-table,
   .sc-curated-table thead,
@@ -450,6 +466,10 @@
     background-color: var(--bg-surface);
   }
 
+  .sc-curated-table tbody tr[data-favorited="true"] {
+    border-color: rgb(245 158 11 / 0.45);
+  }
+
   .sc-curated-table tbody th {
     position: sticky;
     inset-block-start: 0;
@@ -457,6 +477,10 @@
     background-color: rgb(var(--bg-subtle-rgb) / 0.9);
     border-bottom: 1px solid var(--border-subtle);
     padding: 0.85rem 1rem;
+  }
+
+  .sc-curated-table tbody tr[data-favorited="true"] th {
+    background-color: color-mix(in srgb, rgb(245 158 11) 10%, rgb(var(--bg-subtle-rgb)));
   }
 
   .sc-curated-table tbody td {

@@ -23,9 +23,12 @@ import {
   Database,
   AlertCircle,
   ArrowRight,
+  Star,
 } from 'lucide-react';
 import CuratedStockTable from './curated/CuratedStockTable';
 import InfoTooltip from './ui/InfoTooltip';
+import { useAuth } from '../context/authStore';
+import { useFavorites } from '../context/favoritesStore';
 import { formatMetricPercent } from '../utils/formatters';
 
 const ICON_MAP = {
@@ -93,21 +96,41 @@ function CuratedCategoryWorkspace({ activeData }) {
   const accordionRef = useRef(null);
   const viewTabRefs = useRef([]);
 
+  const { isAuthenticated, loading: authLoading, openSignInModal } = useAuth();
+  const { isFavorite, error: favoritesError, clearError } = useFavorites();
+
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState('all'); // 'all' | 'established' | 'future_potential'
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [selectedBucketId, setSelectedBucketId] = useState('all');
   const [viewMode, setViewMode] = useState('buckets'); // 'buckets' | 'all'
   const [openBucketIds, setOpenBucketIds] = useState({});
 
+  const categoryFavoriteCount = useMemo(() => {
+    if (!isAuthenticated) return 0;
+    const seen = new Set();
+    (activeData?.buckets || []).forEach((bucket) => {
+      (bucket.companies || []).forEach((co) => {
+        const sym = String(co.ticker || '').trim().toUpperCase();
+        if (sym && isFavorite(sym)) {
+          seen.add(sym);
+        }
+      });
+    });
+    return seen.size;
+  }, [activeData, isAuthenticated, isFavorite]);
+
   const filteredBuckets = useMemo(() => {
     const buckets = activeData?.buckets || [];
     const q = searchQuery.trim().toLowerCase();
+    const applyFavoritesFilter = isAuthenticated && favoritesOnly;
 
     return buckets
       .filter((b) => selectedBucketId === 'all' || b.id === selectedBucketId)
       .map((bucket) => {
         const filteredCompanies = (bucket.companies || []).filter((co) => {
           if (stageFilter !== 'all' && co.stage !== stageFilter) return false;
+          if (applyFavoritesFilter && !isFavorite(co.ticker)) return false;
           if (q) {
             const hay = `${co.ticker} ${co.name} ${co.overview} ${co.stage_rationale} ${co.industry}`.toLowerCase();
             if (!hay.includes(q)) return false;
@@ -116,8 +139,11 @@ function CuratedCategoryWorkspace({ activeData }) {
         });
         return { ...bucket, companies: filteredCompanies };
       })
-      .filter((bucket) => bucket.companies.length > 0 || (!q && stageFilter === 'all'));
-  }, [activeData, searchQuery, stageFilter, selectedBucketId]);
+      .filter(
+        (bucket) =>
+          bucket.companies.length > 0 || (!q && stageFilter === 'all' && !applyFavoritesFilter)
+      );
+  }, [activeData, searchQuery, stageFilter, favoritesOnly, isAuthenticated, isFavorite, selectedBucketId]);
 
   const flatFilteredCompanies = useMemo(
     () => filteredBuckets.flatMap((b) => b.companies || []),
@@ -191,6 +217,34 @@ function CuratedCategoryWorkspace({ activeData }) {
               >
                 {activeFocusBadge.label}
               </span>
+              {isAuthenticated && categoryFavoriteCount > 0 && (
+                <Link
+                  to="/favorites"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-colors"
+                >
+                  <Star
+                    className="w-3 h-3 fill-amber-400 text-amber-500 flex-shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="num">
+                    {categoryFavoriteCount} of {activeData.company_count} in Favorites
+                  </span>
+                </Link>
+              )}
+              {!authLoading && !isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openSignInModal(
+                      'Favorites are only available for signed-in users. Sign in to star stocks from Curated Lists and track your Margin of Safety buy prices.'
+                    )
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-subtle hover:bg-brand-soft text-ink-muted hover:text-brand border border-line transition-colors cursor-pointer"
+                >
+                  <Star className="w-3 h-3 text-amber-500 flex-shrink-0" aria-hidden="true" />
+                  <span>Sign in to favorite stocks</span>
+                </button>
+              )}
             </div>
             <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
               {activeData.description}
@@ -331,9 +385,30 @@ function CuratedCategoryWorkspace({ activeData }) {
         </div>
       </section>
 
-      {/* Controls Bar: Search, Maturity Filter, View Mode Tabs, Expand/Collapse All */}
+      {/* Favorites Error Banner */}
+      {favoritesError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/25 rounded-xl px-4 py-3 text-xs font-semibold"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+            <span>{favoritesError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={clearError}
+            aria-label="Dismiss favorites error"
+            className="p-1 rounded hover:bg-rose-500/15 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {/* Controls Bar: Search, Maturity Filter, Favorites Filter, View Mode Tabs, Expand/Collapse All */}
       <div className="bg-surface border border-line rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 flex-1">
           <div className="relative flex-1 max-w-sm">
             <Search className="w-4 h-4 text-ink-muted absolute left-3 top-2.5" aria-hidden="true" />
             <input
@@ -389,6 +464,38 @@ function CuratedCategoryWorkspace({ activeData }) {
             </div>
             <InfoTooltip term="maturityStage" />
           </div>
+
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={() => setFavoritesOnly((prev) => !prev)}
+              aria-pressed={favoritesOnly}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer self-start sm:self-auto ${
+                favoritesOnly
+                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40 shadow-sm'
+                  : 'bg-surface hover:bg-subtle text-ink-secondary hover:text-ink border-line'
+              }`}
+            >
+              <Star
+                className={`w-3.5 h-3.5 flex-shrink-0 ${
+                  favoritesOnly || categoryFavoriteCount > 0
+                    ? 'fill-amber-400 text-amber-500'
+                    : 'text-ink-muted'
+                }`}
+                aria-hidden="true"
+              />
+              <span>In Favorites</span>
+              <span
+                className={`font-mono text-[10px] px-1 py-0.5 rounded num ${
+                  favoritesOnly
+                    ? 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
+                    : 'bg-subtle text-ink-muted'
+                }`}
+              >
+                {categoryFavoriteCount}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Right: View Switcher Tablist + Expand/Collapse All */}
@@ -466,6 +573,7 @@ function CuratedCategoryWorkspace({ activeData }) {
                   onClick={() => {
                     setSearchQuery('');
                     setStageFilter('all');
+                    setFavoritesOnly(false);
                     setSelectedBucketId('all');
                   }}
                   className="text-xs font-semibold text-brand hover:underline cursor-pointer"
@@ -476,6 +584,9 @@ function CuratedCategoryWorkspace({ activeData }) {
             ) : (
               filteredBuckets.map((bucket) => {
                 const isOpen = openBucketIds[bucket.id] !== false;
+                const bucketFavCount = isAuthenticated
+                  ? (bucket.companies || []).filter((c) => isFavorite(c.ticker)).length
+                  : 0;
                 return (
                   <details
                     key={bucket.id}
@@ -509,6 +620,15 @@ function CuratedCategoryWorkspace({ activeData }) {
                               ({bucket.companies.length}{' '}
                               {bucket.companies.length === 1 ? 'stock' : 'stocks'})
                             </span>
+                            {bucketFavCount > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 num">
+                                <Star
+                                  className="w-3 h-3 fill-amber-400 text-amber-500 flex-shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>{bucketFavCount} favorited</span>
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-ink-muted leading-relaxed">
                             {bucket.description}
@@ -582,6 +702,8 @@ export default function CuratedListsTab() {
   const { categoryId } = useParams();
   const navigate = useNavigate();
   const scrollerRef = useRef(null);
+  const { isAuthenticated } = useAuth();
+  const { isFavorite } = useFavorites();
 
   const [categories, setCategories] = useState([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
@@ -857,6 +979,14 @@ export default function CuratedListsTab() {
               {categories.map((cat) => {
                 const Icon = ICON_MAP[cat.icon] || Compass;
                 const isActive = cat.id === activeCategoryId;
+                const catTickers = Array.isArray(cat.tickers)
+                  ? cat.tickers
+                  : Array.isArray(cat.preview_tickers)
+                    ? cat.preview_tickers
+                    : [];
+                const catFavCount = isAuthenticated
+                  ? catTickers.filter((ticker) => isFavorite(ticker)).length
+                  : 0;
                 return (
                   <Link
                     key={cat.id}
@@ -877,6 +1007,21 @@ export default function CuratedListsTab() {
                     >
                       {cat.company_count}
                     </span>
+                    {catFavCount > 0 && (
+                      <span
+                        title={`${catFavCount} ${
+                          catFavCount === 1 ? 'stock' : 'stocks'
+                        } in your Favorites`}
+                        className="inline-flex items-center gap-0.5 font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 num"
+                      >
+                        <Star
+                          className="w-2.5 h-2.5 fill-amber-400 text-amber-500 flex-shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>{catFavCount}</span>
+                        <span className="visually-hidden"> in favorites</span>
+                      </span>
+                    )}
                   </Link>
                 );
               })}

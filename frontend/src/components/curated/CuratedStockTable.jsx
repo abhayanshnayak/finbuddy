@@ -8,10 +8,18 @@ import {
   ShieldCheck,
   Sparkles,
   CheckCircle2,
+  Star,
+  Loader2,
 } from 'lucide-react';
 import InfoTooltip from '../ui/InfoTooltip';
 import CuratedBig4Cell from './CuratedBig4Cell';
-import { formatSignedCurrency, formatMetricPercent } from '../../utils/formatters';
+import { useAuth } from '../../context/authStore';
+import { useFavorites } from '../../context/favoritesStore';
+import {
+  formatSignedCurrency,
+  formatMetricPercent,
+  formatPrice,
+} from '../../utils/formatters';
 
 const TEXT_COLLATOR = new Intl.Collator(undefined, {
   numeric: true,
@@ -75,9 +83,34 @@ export default function CuratedStockTable({
 }) {
   const navigate = useNavigate();
   const captionId = useId();
+  const { isAuthenticated } = useAuth();
+  const { getFavorite, toggleFavorite, pendingTickers } = useFavorites();
   const [localSortField, setLocalSortField] = useState(null);
   const [localSortDir, setLocalSortDir] = useState('ascending');
   const [announcement, setAnnouncement] = useState('');
+
+  const handleToggleFavorite = async (company) => {
+    const normalizedTicker = String(company.ticker || '').trim().toUpperCase();
+    if (!normalizedTicker) return;
+
+    const result = await toggleFavorite({
+      ticker: normalizedTicker,
+      name: company.name || normalizedTicker,
+      industry: company.industry && company.industry !== 'Unknown' ? company.industry : '',
+      last_known_price:
+        typeof company.current_price === 'number' &&
+        Number.isFinite(company.current_price) &&
+        company.current_price > 0
+          ? company.current_price
+          : null,
+    });
+
+    if (result?.status === 'added') {
+      setAnnouncement(`${normalizedTicker} added to Favorites.`);
+    } else if (result?.status === 'removed') {
+      setAnnouncement(`${normalizedTicker} removed from Favorites.`);
+    }
+  };
 
   const activeSortField = localSortField || externalSort?.field || null;
   const activeSortDir = localSortField ? localSortDir : externalSort?.dir || 'descending';
@@ -160,6 +193,7 @@ export default function CuratedStockTable({
                     >
                       <button
                         type="button"
+                        aria-description="Sortable"
                         onClick={() => handleSort(col)}
                         className={`inline-flex items-center gap-1 min-h-[38px] px-2.5 py-2 text-[11px] font-semibold uppercase tracking-wider hover:text-ink transition-colors cursor-pointer ${
                           col.align === 'right' ? 'justify-end' : 'justify-start'
@@ -189,6 +223,7 @@ export default function CuratedStockTable({
 
           <tbody className="divide-y divide-line">
             {sortedCompanies.map((company) => {
+              const normalizedTicker = String(company.ticker || '').trim().toUpperCase();
               const reportUrl = `/ticker/${encodeURIComponent(company.ticker)}`;
               const isEstablished = company.stage === 'established';
               const currency = company.reporting_currency || 'USD';
@@ -197,91 +232,164 @@ export default function CuratedStockTable({
                 typeof company.cash_and_equivalents === 'number' &&
                 Number.isFinite(company.cash_and_equivalents);
               const isNetCash = hasDebt && hasCash && company.cash_and_equivalents > company.total_debt;
+              const favoriteEntry = isAuthenticated ? getFavorite(normalizedTicker) : null;
+              const favorited = Boolean(favoriteEntry);
+              const starBusy = pendingTickers.has(normalizedTicker);
 
               return (
                 <tr
                   key={`${company.bucket_id}-${company.ticker}`}
+                  data-favorited={favorited ? 'true' : undefined}
                   onClick={(e) => {
                     if (e.target.closest('a, button, input, summary')) return;
                     navigate(reportUrl);
                   }}
-                  className="hover:bg-subtle/60 transition-colors cursor-pointer group align-top"
+                  className={`transition-colors cursor-pointer group align-top ${
+                    favorited
+                      ? 'bg-amber-500/[0.04] hover:bg-amber-500/[0.08]'
+                      : 'hover:bg-subtle/60'
+                  }`}
                 >
-                  {/* 1. Company, Stage & Concise Overview */}
+                  {/* 1. Company, Favorite Toggle, Stage & Concise Overview */}
                   <th
                     scope="row"
                     className="px-3 py-3 border-b border-line"
                   >
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Link
-                          to={reportUrl}
-                          className="inline-flex items-center gap-1.5 group/link focus-visible:outline-none rounded-md"
-                        >
-                          <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-md bg-subtle border border-line text-ink group-hover:border-brand group-hover:text-brand group-focus-visible/link:ring-2 group-focus-visible/link:ring-brand transition-colors">
-                            {company.ticker}
-                          </span>
-                          <span className="font-semibold text-sm text-ink group-hover:text-brand transition-colors leading-snug">
-                            {company.name}
-                          </span>
-                        </Link>
-
-                        {currency !== 'USD' && (
-                          <span
-                            className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-subtle border border-line text-ink-muted"
-                            title={`Financial figures reported in ${currency}`}
-                          >
-                            {currency}
-                          </span>
+                    <div className="flex items-start gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleFavorite(company)}
+                        disabled={starBusy}
+                        aria-pressed={isAuthenticated ? favorited : undefined}
+                        aria-label={
+                          isAuthenticated
+                            ? `Favorite ${normalizedTicker}`
+                            : `Favorite ${normalizedTicker} — sign in required`
+                        }
+                        title={
+                          isAuthenticated
+                            ? favorited
+                              ? `Remove ${normalizedTicker} from Favorites`
+                              : `Add ${normalizedTicker} to Favorites`
+                            : `Sign in to add ${normalizedTicker} to Favorites`
+                        }
+                        className={`sc-favorite-toggle-btn inline-flex items-center justify-center flex-shrink-0 min-w-[28px] min-h-[28px] -mt-0.5 rounded-lg border transition-colors cursor-pointer disabled:opacity-60 ${
+                          favorited
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-500 hover:bg-amber-500/25'
+                            : 'bg-surface border-line text-ink-muted hover:text-amber-500 hover:border-amber-500/35 hover:bg-amber-500/10'
+                        }`}
+                      >
+                        {starBusy ? (
+                          <Loader2
+                            className="w-3.5 h-3.5 animate-spin text-amber-500"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Star
+                            className={`w-3.5 h-3.5 transition-colors ${
+                              favorited ? 'fill-amber-400 text-amber-500' : ''
+                            }`}
+                            aria-hidden="true"
+                          />
                         )}
-                      </div>
+                      </button>
 
-                      {/* Maturity Badge + Supply Chain Role + Cached Report indicator */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          title={company.stage_rationale}
-                          className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${
-                            isEstablished
-                              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
-                              : 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/25'
-                          }`}
-                        >
-                          {isEstablished ? (
-                            <ShieldCheck className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
-                          ) : (
-                            <Sparkles className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            to={reportUrl}
+                            className="inline-flex items-center gap-1.5 group/link focus-visible:outline-none rounded-md"
+                          >
+                            <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-md bg-subtle border border-line text-ink group-hover:border-brand group-hover:text-brand group-focus-visible/link:ring-2 group-focus-visible/link:ring-brand transition-colors">
+                              {company.ticker}
+                            </span>
+                            <span className="font-semibold text-sm text-ink group-hover:text-brand transition-colors leading-snug">
+                              {company.name}
+                            </span>
+                          </Link>
+
+                          {currency !== 'USD' && (
+                            <span
+                              className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-subtle border border-line text-ink-muted"
+                              title={`Financial figures reported in ${currency}`}
+                            >
+                              {currency}
+                            </span>
                           )}
-                          <span>{isEstablished ? 'Established' : 'Future Potential'}</span>
-                        </span>
+                        </div>
 
-                        {showBucketTag && company.bucket_name && (
-                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-subtle text-ink-muted border border-line truncate max-w-[160px]">
-                            {company.bucket_name}
-                          </span>
-                        )}
-
-                        {company.has_full_report && (
+                        {/* Maturity Badge + In Favorites Badge + Supply Chain Role + Cached Report indicator */}
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
-                            title="Full 4-M equity research report already cached for instant loading"
+                            title={company.stage_rationale}
+                            className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${
+                              isEstablished
+                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                : 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/25'
+                            }`}
                           >
-                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                            <span>Cached</span>
+                            {isEstablished ? (
+                              <ShieldCheck className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+                            ) : (
+                              <Sparkles className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+                            )}
+                            <span>{isEstablished ? 'Established' : 'Future Potential'}</span>
                           </span>
+
+                          {isAuthenticated && favorited && (
+                            <Link
+                              to="/favorites"
+                              title={
+                                favoriteEntry?.margin_of_safety_price > 0
+                                  ? `Already in your Favorites · Personal MOS buy price: ${formatPrice(
+                                      favoriteEntry.margin_of_safety_price
+                                    )}`
+                                  : 'Already in your Favorites watchlist — open Favorites'
+                              }
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-colors"
+                            >
+                              <Star
+                                className="w-2.5 h-2.5 fill-amber-400 text-amber-500 flex-shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>In Favorites</span>
+                              {favoriteEntry?.margin_of_safety_price > 0 && (
+                                <span className="font-mono num text-[10px] pl-1 border-l border-amber-500/30">
+                                  MOS {formatPrice(favoriteEntry.margin_of_safety_price)}
+                                </span>
+                              )}
+                            </Link>
+                          )}
+
+                          {showBucketTag && company.bucket_name && (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-subtle text-ink-muted border border-line truncate max-w-[160px]">
+                              {company.bucket_name}
+                            </span>
+                          )}
+
+                          {company.has_full_report && (
+                            <span
+                              className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
+                              title="Full 4-M equity research report already cached for instant loading"
+                            >
+                              <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                              <span>Cached</span>
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Concise Company Overview */}
+                        <p className="text-xs text-ink-secondary leading-snug">
+                          {company.overview}
+                        </p>
+
+                        {/* Thesis Callout */}
+                        {company.stage_rationale && (
+                          <p className="text-[11px] text-ink-muted leading-snug italic">
+                            {company.stage_rationale}
+                          </p>
                         )}
                       </div>
-
-                      {/* Concise Company Overview */}
-                      <p className="text-xs text-ink-secondary leading-snug">
-                        {company.overview}
-                      </p>
-
-                      {/* Thesis Callout */}
-                      {company.stage_rationale && (
-                        <p className="text-[11px] text-ink-muted leading-snug italic">
-                          {company.stage_rationale}
-                        </p>
-                      )}
                     </div>
                   </th>
 

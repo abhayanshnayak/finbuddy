@@ -301,3 +301,16 @@ def test_curatedService_returnsNoneForUnknownCategory():
     service = CuratedListService(db=MagicMock(), finnhub=MagicMock(), calc=FinancialCalculator())
     assert get_catalog_category("non-existent") == {}
     assert service.get_category("non-existent") is None
+
+
+def test_curatedService_listCategoriesIncludesAllCategoryTickers():
+    mock_db = MagicMock()
+    mock_db.list_curated_categories.return_value = {}
+    service = CuratedListService(db=mock_db, finnhub=MagicMock(), calc=FinancialCalculator())
+
+    summaries = service.list_categories()
+    assert len(summaries) == 10
+    for cat in summaries:
+        assert isinstance(cat["tickers"], list)
+        assert len(cat["tickers"]) == cat["company_count"]
+        assert all(t == t.upper() for t in cat["tickers"])
