@@ -10,8 +10,11 @@ import {
   CheckCircle2,
   Star,
   Loader2,
+  Eye,
 } from 'lucide-react';
 import InfoTooltip from '../ui/InfoTooltip';
+import BusinessPhaseHelpDialog from '../ui/BusinessPhaseHelpDialog';
+import { getBusinessPhaseStyle } from '../../utils/businessPhaseStyles';
 import CuratedBig4Cell from './CuratedBig4Cell';
 import { useAuth } from '../../context/authStore';
 import { useFavorites } from '../../context/favoritesStore';
@@ -235,6 +238,12 @@ export default function CuratedStockTable({
               const favoriteEntry = isAuthenticated ? getFavorite(normalizedTicker) : null;
               const favorited = Boolean(favoriteEntry);
               const starBusy = pendingTickers.has(normalizedTicker);
+              const businessPhase = company.business_phase;
+              const hasBusinessPhase = Boolean(
+                businessPhase?.phase && businessPhase.phase !== 'unavailable'
+              );
+              const phaseStyle = getBusinessPhaseStyle(businessPhase?.phase);
+              const PhaseIcon = phaseStyle.Icon;
 
               return (
                 <tr
@@ -335,6 +344,28 @@ export default function CuratedStockTable({
                             )}
                             <span>{isEstablished ? 'Established' : 'Future Potential'}</span>
                           </span>
+
+                          {hasBusinessPhase && (
+                            <span className="inline-flex items-center gap-1">
+                              <span
+                                title={businessPhase.summary}
+                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${phaseStyle.badgeClass}`}
+                              >
+                                <PhaseIcon className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+                                <span>{businessPhase.short_label || phaseStyle.shortLabel}</span>
+                                {businessPhase.watch_transition && (
+                                  <Eye
+                                    className="w-2.5 h-2.5 text-amber-600 dark:text-amber-300"
+                                    aria-label="Late-Stage Watch"
+                                  />
+                                )}
+                              </span>
+                              <BusinessPhaseHelpDialog
+                                compact
+                                activePhase={businessPhase.phase}
+                              />
+                            </span>
+                          )}
 
                           {isAuthenticated && favorited && (
                             <Link

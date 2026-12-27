@@ -517,6 +517,200 @@ def compute_ttm_cash_flow_and_growth(
 
     return result
 
+
+def _latest_annual_series_value(series_list: Any) -> Optional[float]:
+    if not isinstance(series_list, list) or not series_list:
+        return None
+    sorted_items = sorted(
+        (item for item in series_list if isinstance(item, dict) and item.get("period")),
+        key=lambda x: str(x.get("period", "")),
+        reverse=True,
+    )
+    for item in sorted_items:
+        val = _to_finite_float(item.get("v"))
+        if val is not None:
+            return val
+    return None
+
+
+def _safe_history_cagr(history_list: List[Dict[str, Any]], years_back: int, calc: FinancialCalculator) -> Optional[float]:
+    if not history_list or len(history_list) <= years_back:
+        return None
+    end_val = _to_finite_float(history_list[-1].get("value"))
+    start_val = _to_finite_float(history_list[-(years_back + 1)].get("value"))
+    if start_val is None or end_val is None or start_val <= 0 or end_val <= 0:
+        return None
+    end_yr = history_list[-1].get("year")
+    start_yr = history_list[-(years_back + 1)].get("year")
+    span = (
+        end_yr - start_yr
+        if (isinstance(end_yr, int) and isinstance(start_yr, int) and end_yr > start_yr)
+        else years_back
+    )
+    return calc.calculate_cagr(start_val, end_val, span)
+
+
+def compute_business_phase(
+    financials: dict,
+    metrics: dict,
+    big4_ttm: Optional[dict],
+    ttm_cf_growth: Optional[dict],
+    calc: FinancialCalculator,
+) -> Dict[str, Any]:
+    """Extracts lifecycle inputs from XBRL + Finnhub metrics and runs Peter Lynch's 3-phase classifier."""
+    history = (financials or {}).get("history") or {}
+    metric_dict = (metrics or {}).get("metric") or {}
+    series = (metrics or {}).get("series") or {}
+    series_annual = series.get("annual") or {}
+    series_quarterly = series.get("quarterly") or {}
+
+    def _pct_metric_to_ratio(key: str) -> Optional[float]:
+        val = _to_finite_float(metric_dict.get(key))
+        return (val / 100.0) if val is not None else None
+
+    # 1. Operating Cash Flow (prefer TTM, fallback to latest annual XBRL)
+    ocf_list = history.get("operating_cash_flow") or []
+    ocf_val = _to_finite_float(((big4_ttm or {}).get("operating_cash_flow") or {}).get("value"))
+    if ocf_val is None and ocf_list:
+        ocf_val = _to_finite_float(ocf_list[-1].get("value"))
+
+    # 2. Operating Margin (%)
+    op_margin_pct = _to_finite_float(metric_dict.get("operatingMarginTTM"))
+    if op_margin_pct is None:
+        op_margin_pct = _to_finite_float(metric_dict.get("operatingMarginAnnual"))
+    if op_margin_pct is None:
+        op_dec = _latest_annual_series_value(series_quarterly.get("operatingMargin"))
+        if op_dec is None:
+            op_dec = _latest_annual_series_value(series_annual.get("operatingMargin"))
+        if op_dec is not None:
+            op_margin_pct = op_dec * 100.0
+
+    # 3. Revenue growth: recent (TTM YoY / 1Y), 3Y CAGR, 5Y CAGR
+    rev_list = history.get("revenue") or []
+    rev_growth_recent = _to_finite_float(((ttm_cf_growth or {}).get("revenue_growth_yoy") or {}).get("value"))
+    if rev_growth_recent is None:
+        rev_growth_recent = _pct_metric_to_ratio("revenueGrowthTTMYoy")
+    if rev_growth_recent is None and len(rev_list) >= 2:
+        prev_rev = _to_finite_float(rev_list[-2].get("value"))
+        curr_rev = _to_finite_float(rev_list[-1].get("value"))
+        if prev_rev is not None and curr_rev is not None and prev_rev > 0:
+            rev_growth_recent = (curr_rev / prev_rev) - 1.0
+
+    rev_cagr_3y = _safe_history_cagr(rev_list, 3, calc)
+    if rev_cagr_3y is None:
+        rev_cagr_3y = _pct_metric_to_ratio("revenueGrowth3Y")
+
+    rev_cagr_5y = _safe_history_cagr(rev_list, 5, calc)
+    if rev_cagr_5y is None:
+        rev_cagr_5y = _pct_metric_to_ratio("revenueGrowth5Y")
+
+    # 4. CapEx / D&A (matched by most recent fiscal year with positive D&A)
+    capex_list = history.get("capex") or []
+    da_list = history.get("da") or []
+    capex_by_yr = {
+        item["year"]: _to_finite_float(item.get("value"))
+        for item in capex_list
+        if isinstance(item, dict) and item.get("year") is not None
+    }
+    capex_to_da: Optional[float] = None
+    for item in reversed(da_list):
+        if not isinstance(item, dict):
+            continue
+        yr = item.get("year")
+        da_v = _to_finite_float(item.get("value"))
+        cap_v = capex_by_yr.get(yr)
+        if da_v is not None and da_v > 0 and cap_v is not None:
+            capex_to_da = abs(cap_v) / da_v
+            break
+
+    # 5. R&D / Revenue (%)
+    rd_list = history.get("rd") or []
+    rev_by_yr = {
+        item["year"]: _to_finite_float(item.get("value"))
+        for item in rev_list
+        if isinstance(item, dict) and item.get("year") is not None
+    }
+    rd_to_revenue_pct: Optional[float] = None
+    for item in reversed(rd_list):
+        if not isinstance(item, dict):
+            continue
+        yr = item.get("year")
+        rd_v = _to_finite_float(item.get("value"))
+        r_v = rev_by_yr.get(yr)
+        if rd_v is not None and r_v is not None and r_v > 0:
+            rd_to_revenue_pct = (abs(rd_v) / r_v) * 100.0
+            break
+
+    # 6. Dividend Payout Ratio (%) & Yield (%)
+    payout_pct = _to_finite_float(metric_dict.get("payoutRatioTTM"))
+    if payout_pct is None:
+        payout_pct = _to_finite_float(metric_dict.get("payoutRatioAnnual"))
+    if payout_pct is None:
+        p_dec = _latest_annual_series_value(series_annual.get("payoutRatio"))
+        if p_dec is not None:
+            payout_pct = p_dec * 100.0
+
+    dividend_yield_pct = _to_finite_float(metric_dict.get("currentDividendYieldTTM"))
+    if dividend_yield_pct is None:
+        dividend_yield_pct = _to_finite_float(metric_dict.get("dividendYieldIndicatedAnnual"))
+
+    # 7. Financing Cash Flow & Diluted Share Count YoY
+    fin_cf_list = history.get("financing_cash_flow") or []
+    financing_cf = _to_finite_float(fin_cf_list[-1].get("value")) if fin_cf_list else None
+
+    shares_list = history.get("shares_diluted") or []
+    share_count_growth_yoy: Optional[float] = None
+    if len(shares_list) >= 2:
+        prev_s = _to_finite_float(shares_list[-2].get("value"))
+        curr_s = _to_finite_float(shares_list[-1].get("value"))
+        if prev_s is not None and curr_s is not None and prev_s > 0:
+            share_count_growth_yoy = (curr_s / prev_s) - 1.0
+
+    # 8. Inventory Growth YoY (XBRL) or Inventory Turnover YoY change (Finnhub fallback)
+    inv_list = history.get("inventory") or []
+    inventory_growth_yoy: Optional[float] = None
+    if len(inv_list) >= 2:
+        prev_inv = _to_finite_float(inv_list[-2].get("value"))
+        curr_inv = _to_finite_float(inv_list[-1].get("value"))
+        if prev_inv is not None and curr_inv is not None and prev_inv > 0:
+            inventory_growth_yoy = (curr_inv / prev_inv) - 1.0
+
+    inventory_turnover_change_yoy: Optional[float] = None
+    if inventory_growth_yoy is None:
+        inv_t_series = series_annual.get("inventoryTurnover") or []
+        valid_turns = sorted(
+            (
+                (str(item.get("period")), _to_finite_float(item.get("v")))
+                for item in inv_t_series
+                if isinstance(item, dict) and item.get("period")
+            ),
+            key=lambda x: x[0],
+        )
+        valid_turns = [(p, v) for p, v in valid_turns if v is not None and v > 0]
+        if len(valid_turns) >= 2:
+            inventory_turnover_change_yoy = (valid_turns[-1][1] / valid_turns[-2][1]) - 1.0
+        else:
+            t_ttm = _to_positive_float(metric_dict.get("inventoryTurnoverTTM"))
+            t_ann = _to_positive_float(metric_dict.get("inventoryTurnoverAnnual"))
+            if t_ttm is not None and t_ann is not None:
+                inventory_turnover_change_yoy = (t_ttm / t_ann) - 1.0
+
+    return calc.classify_business_phase(
+        ocf=ocf_val,
+        operating_margin_pct=op_margin_pct,
+        revenue_growth_recent=rev_growth_recent,
+        revenue_cagr_3y=rev_cagr_3y,
+        revenue_cagr_5y=rev_cagr_5y,
+        capex_to_da=capex_to_da,
+        rd_to_revenue_pct=rd_to_revenue_pct,
+        dividend_payout_pct=payout_pct,
+        dividend_yield_pct=dividend_yield_pct,
+        financing_cf=financing_cf,
+        share_count_growth_yoy=share_count_growth_yoy,
+        inventory_growth_yoy=inventory_growth_yoy,
+        inventory_turnover_change_yoy=inventory_turnover_change_yoy,
+    )
+
 def build_growth_analysis_context(ticker: str, name: str, financials: dict, metrics: dict, profile: dict, current_price: float) -> dict:
     history = financials.get("history", {})
     ocf_list = history.get("operating_cash_flow", [])
@@ -818,6 +1012,13 @@ def compute_report_from_raw(raw_data: dict, calc: FinancialCalculator) -> dict:
     total_debt = financials.get("latest_total_debt", 0)
     enterprise_value = market_cap + total_debt - cash_and_equivalents
     ev_to_revenue = enterprise_value / annual_latest_revenue if annual_latest_revenue > 0 else 0.0
+    business_phase = compute_business_phase(
+        financials=financials,
+        metrics=metrics,
+        big4_ttm=big4_ttm,
+        ttm_cf_growth=ttm_cf_growth,
+        calc=calc,
+    )
 
     owner_earnings, cap_rate, cap_rationale, owners_value_details = calc.calculate_10_cap(
         latest_net_income,
@@ -912,7 +1113,8 @@ def compute_report_from_raw(raw_data: dict, calc: FinancialCalculator) -> dict:
                     "latest_revenue": annual_latest_revenue,
                     "latest_year": str(annual_latest_revenue_year),
                     "explanation": "Measures how much it costs to buy the company's sales."
-                }
+                },
+                "business_phase": business_phase
             },
             "valuations": {
                 "margin_of_safety_price": mos_price,

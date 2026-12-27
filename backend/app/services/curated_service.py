@@ -32,6 +32,7 @@ from app.services.db_service import DBService
 from app.services.finnhub_client import FinnhubClient
 from app.services.report_service import (
     compute_big4_ttm,
+    compute_business_phase,
     compute_ttm_cash_flow_and_growth,
 )
 
@@ -615,6 +616,14 @@ def extract_curated_company_metrics(
     if fcf_margin_pct is not None and abs(fcf_margin_pct) > 500:
         fcf_margin_pct = max(-500.0, min(500.0, fcf_margin_pct))
 
+    business_phase = compute_business_phase(
+        financials=financials,
+        metrics=metrics,
+        big4_ttm=big4_ttm,
+        ttm_cf_growth=ttm_cf_growth,
+        calc=calc,
+    )
+
     return {
         "ticker": ticker.upper(),
         "company_name": profile.get("name") or raw_data.get("name") or ticker.upper(),
@@ -631,6 +640,7 @@ def extract_curated_company_metrics(
         "cash_and_equivalents": _round_opt(cash_and_equivalents, 2),
         "net_income_margin_pct": _round_opt(ni_margin_pct, 2),
         "fcf_margin_pct": _round_opt(fcf_margin_pct, 2),
+        "business_phase": business_phase,
         "has_full_report": bool(has_full_report),
         "data_source": data_source,
         "metrics_updated_at": datetime.now(pytz.utc).isoformat(),
@@ -981,6 +991,7 @@ class CuratedListService:
                 "cash_and_equivalents": metrics_snap.get("cash_and_equivalents"),
                 "net_income_margin_pct": metrics_snap.get("net_income_margin_pct"),
                 "fcf_margin_pct": metrics_snap.get("fcf_margin_pct"),
+                "business_phase": metrics_snap.get("business_phase"),
                 "has_full_report": bool(metrics_snap.get("has_full_report", False)),
                 "data_source": metrics_snap.get("data_source", "catalog_fallback"),
                 "metrics_updated_at": metrics_snap.get("metrics_updated_at"),

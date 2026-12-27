@@ -9,6 +9,7 @@ import {
   Table2,
   ChevronDown,
   ChevronUp,
+  Eye,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -22,6 +23,8 @@ import {
   ReferenceLine,
 } from 'recharts';
 import InfoTooltip from '../ui/InfoTooltip';
+import BusinessPhaseHelpDialog from '../ui/BusinessPhaseHelpDialog';
+import { getBusinessPhaseStyle } from '../../utils/businessPhaseStyles';
 import {
   formatLargeNumber,
   formatSignedCurrency,
@@ -77,6 +80,11 @@ export default function ValuationSuite({ report, onOpenAudit }) {
   const r40Details = derived.computation_rule_of_40_details;
   const r40IsTtm = r40Details?.basis === 'TTM';
   const r40Label = r40Details?.latest_year || (r40IsTtm ? 'TTM' : 'FY');
+
+  const businessPhase = derived.business_phase;
+  const phaseStyle = getBusinessPhaseStyle(businessPhase?.phase);
+  const PhaseIcon = phaseStyle.Icon;
+  const phaseSignals = businessPhase?.signals || {};
 
   const currentEps = mosDetails?.current_eps ?? 0;
   const sharesOut = ownersValueDetails?.shares_outstanding ?? 0;
@@ -829,8 +837,94 @@ export default function ValuationSuite({ report, onOpenAudit }) {
         </article>
       </div>
 
-      {/* Alternative Valuation Metrics Row */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 print-break-avoid">
+      {/* Alternative Valuation Metrics & Lifecycle Phase Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 print-break-avoid">
+        {/* Peter Lynch Business Phase */}
+        <div className="bg-surface border border-line rounded-xl p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-ink inline-flex flex-wrap items-center gap-1.5">
+                <span>Business Phase</span>
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-subtle border border-line text-ink-muted">
+                  Lynch
+                </span>
+                <BusinessPhaseHelpDialog activePhase={businessPhase?.phase} label="3 Phases" />
+              </h3>
+              <p className="text-xs text-ink-muted mt-0.5 leading-snug">
+                {businessPhase?.tagline ||
+                  'Lifecycle stage from cash flow, margins, growth, and reinvestment'}
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-1 flex-shrink-0">
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold border whitespace-nowrap ${phaseStyle.badgeClass}`}
+              >
+                <PhaseIcon className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+                <span>{businessPhase?.label || phaseStyle.label}</span>
+              </span>
+              {businessPhase?.watch_transition && (
+                <span
+                  title={(businessPhase.watch_reasons || []).join(' ')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 whitespace-nowrap"
+                >
+                  <Eye className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+                  <span>{businessPhase.watch_label || 'Late-Stage Watch'}</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {businessPhase && (
+            <div className="p-3 rounded-lg bg-subtle/70 border border-line text-xs space-y-2">
+              <p className="text-ink-secondary leading-relaxed">{businessPhase.summary}</p>
+
+              <div className="flex flex-wrap gap-1.5 pt-0.5 font-mono text-[11px] num">
+                {phaseSignals.ocf !== null && phaseSignals.ocf !== undefined && (
+                  <span className="px-2 py-0.5 rounded bg-surface border border-line text-ink">
+                    OCF {formatSignedCurrency(phaseSignals.ocf)}
+                  </span>
+                )}
+                {phaseSignals.operating_margin_pct !== null &&
+                  phaseSignals.operating_margin_pct !== undefined && (
+                    <span className="px-2 py-0.5 rounded bg-surface border border-line text-ink">
+                      OpM {phaseSignals.operating_margin_pct.toFixed(1)}%
+                    </span>
+                  )}
+                {phaseSignals.revenue_growth_recent !== null &&
+                  phaseSignals.revenue_growth_recent !== undefined && (
+                    <span className="px-2 py-0.5 rounded bg-surface border border-line text-ink">
+                      Rev {formatPercent(phaseSignals.revenue_growth_recent, 1)}
+                    </span>
+                  )}
+                {phaseSignals.capex_to_da !== null && phaseSignals.capex_to_da !== undefined && (
+                  <span className="px-2 py-0.5 rounded bg-surface border border-line text-ink">
+                    CapEx/D&amp;A {phaseSignals.capex_to_da.toFixed(2)}×
+                  </span>
+                )}
+                {phaseSignals.rd_to_revenue_pct !== null &&
+                  phaseSignals.rd_to_revenue_pct !== undefined && (
+                    <span className="px-2 py-0.5 rounded bg-surface border border-line text-ink">
+                      R&amp;D {phaseSignals.rd_to_revenue_pct.toFixed(1)}%
+                    </span>
+                  )}
+                {phaseSignals.dividend_payout_pct !== null &&
+                  phaseSignals.dividend_payout_pct !== undefined && (
+                    <span className="px-2 py-0.5 rounded bg-surface border border-line text-ink">
+                      Payout {phaseSignals.dividend_payout_pct.toFixed(0)}%
+                    </span>
+                  )}
+              </div>
+
+              {businessPhase.watch_transition && businessPhase.watch_reasons?.length > 0 && (
+                <div className="flex items-start gap-1.5 pt-1 border-t border-line text-[11px] text-amber-800 dark:text-amber-300">
+                  <Eye className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{businessPhase.watch_reasons.join(' ')}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Rule of 40 */}
         <div className="bg-surface border border-line rounded-xl p-5 flex flex-col justify-between gap-3">
           <div className="flex items-start justify-between gap-3">

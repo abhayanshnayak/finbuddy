@@ -742,3 +742,328 @@ class FinancialCalculator:
 
         return mos_price, details
 
+    def classify_business_phase(
+        self,
+        ocf: Optional[float] = None,
+        operating_margin_pct: Optional[float] = None,
+        revenue_growth_recent: Optional[float] = None,
+        revenue_cagr_3y: Optional[float] = None,
+        revenue_cagr_5y: Optional[float] = None,
+        capex_to_da: Optional[float] = None,
+        rd_to_revenue_pct: Optional[float] = None,
+        dividend_payout_pct: Optional[float] = None,
+        dividend_yield_pct: Optional[float] = None,
+        financing_cf: Optional[float] = None,
+        share_count_growth_yoy: Optional[float] = None,
+        inventory_growth_yoy: Optional[float] = None,
+        inventory_turnover_change_yoy: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Classifies a company into Peter Lynch's 3 Business Phases (One Up on Wall Street):
+        1. Start-Up: Operating Margin < 0 (or OCF < 0) and Revenue Growth > 15% (and/or raising capital).
+        2. Rapid Expansion: OCF > 0, Operating Margin > 0, Revenue Growth >= 15%, and heavy reinvestment
+           (CapEx / D&A > 1.3x, R&D / Rev > 10%, or Dividend Payout < 15%).
+        3. Mature: OCF > 0, Revenue Growth < 12% (or decelerating), returning capital (Financing CF < 0,
+           dividends, or net buybacks) with CapEx / D&A near 1.0x.
+
+        Also flags a Late-Stage Transition Watch badge when a Rapid Expansion company shows
+        revenue deceleration or inventory growing faster than sales.
+        """
+        def _clean(val: Optional[float]) -> Optional[float]:
+            if val is None or isinstance(val, bool):
+                return None
+            try:
+                f = float(val)
+            except (TypeError, ValueError):
+                return None
+            return f if (f == f and abs(f) != float("inf")) else None
+
+        ocf_v = _clean(ocf)
+        op_mgn = _clean(operating_margin_pct)
+        rev_recent = _clean(revenue_growth_recent)
+        rev_3y = _clean(revenue_cagr_3y)
+        rev_5y = _clean(revenue_cagr_5y)
+        capex_da = _clean(capex_to_da)
+        rd_pct = _clean(rd_to_revenue_pct)
+        payout_pct = _clean(dividend_payout_pct)
+        div_yield = _clean(dividend_yield_pct)
+        fin_cf = _clean(financing_cf)
+        share_gr = _clean(share_count_growth_yoy)
+        inv_gr = _clean(inventory_growth_yoy)
+        inv_turn_chg = _clean(inventory_turnover_change_yoy)
+
+        primary_growth = (
+            rev_recent
+            if rev_recent is not None
+            else (rev_3y if rev_3y is not None else rev_5y)
+        )
+        baseline_growth = rev_5y if rev_5y is not None else rev_3y
+        baseline_label = "5Y" if rev_5y is not None else ("3Y" if rev_3y is not None else None)
+
+        # Deceleration: recent growth dropped at least 5pp AND >20% relative to multi-year CAGR
+        is_decelerating = bool(
+            rev_recent is not None
+            and baseline_growth is not None
+            and baseline_growth > 0.08
+            and (baseline_growth - rev_recent) >= 0.05
+            and rev_recent < (baseline_growth * 0.80)
+        )
+
+        # Inventory outpacing sales (direct XBRL inventory YoY vs revenue YoY, or turnover slowdown fallback)
+        is_inventory_outpacing_sales = False
+        inventory_watch_detail: Optional[str] = None
+        if inv_gr is not None and rev_recent is not None and inv_gr > max(rev_recent, 0.0) + 0.05:
+            is_inventory_outpacing_sales = True
+            inventory_watch_detail = (
+                f"Inventory grew {inv_gr:.1%} YoY vs. {rev_recent:.1%} revenue growth."
+            )
+        elif inv_gr is None and inv_turn_chg is not None and inv_turn_chg <= -0.12:
+            is_inventory_outpacing_sales = True
+            inventory_watch_detail = (
+                f"Inventory turnover slowed {inv_turn_chg:.1%} YoY, indicating inventory buildup."
+            )
+
+        # Reinvestment & capital allocation flags
+        reinvest_signals: List[str] = []
+        if capex_da is not None and capex_da > 1.3:
+            reinvest_signals.append(f"CapEx/D&A at {capex_da:.2f}× (>1.3×)")
+        if rd_pct is not None and rd_pct > 10.0:
+            reinvest_signals.append(f"R&D at {rd_pct:.1f}% of revenue (>10%)")
+        if payout_pct is not None and 0.0 <= payout_pct < 15.0:
+            reinvest_signals.append(f"low dividend payout ({payout_pct:.1f}%)")
+        elif payout_pct is None and (div_yield is None or div_yield < 0.5):
+            reinvest_signals.append("retaining earnings (minimal/no dividend)")
+
+        is_heavy_reinvestment = bool(reinvest_signals)
+
+        capital_return_signals: List[str] = []
+        if fin_cf is not None and fin_cf < 0:
+            capital_return_signals.append(f"negative Financing CF ({self._format_currency(fin_cf)})")
+        if payout_pct is not None and payout_pct >= 15.0:
+            capital_return_signals.append(f"dividend payout of {payout_pct:.1f}%")
+        elif div_yield is not None and div_yield >= 0.5:
+            capital_return_signals.append(f"{div_yield:.2f}% dividend yield")
+        if share_gr is not None and share_gr <= -0.005:
+            capital_return_signals.append(f"net share buybacks ({share_gr:.1%} YoY shares)")
+
+        is_returning_capital = bool(capital_return_signals)
+
+        capital_raise_signals: List[str] = []
+        if fin_cf is not None and fin_cf > 0:
+            capital_raise_signals.append(f"positive Financing CF ({self._format_currency(fin_cf)})")
+        if share_gr is not None and share_gr >= 0.02:
+            capital_raise_signals.append(f"rising share count (+{share_gr:.1%} YoY)")
+
+        is_raising_capital = bool(capital_raise_signals)
+
+        signals_payload = {
+            "ocf": ocf_v,
+            "operating_margin_pct": round(op_mgn, 2) if op_mgn is not None else None,
+            "revenue_growth_recent": round(rev_recent, 4) if rev_recent is not None else None,
+            "revenue_cagr_3y": round(rev_3y, 4) if rev_3y is not None else None,
+            "revenue_cagr_5y": round(rev_5y, 4) if rev_5y is not None else None,
+            "capex_to_da": round(capex_da, 2) if capex_da is not None else None,
+            "rd_to_revenue_pct": round(rd_pct, 2) if rd_pct is not None else None,
+            "dividend_payout_pct": round(payout_pct, 2) if payout_pct is not None else None,
+            "dividend_yield_pct": round(div_yield, 2) if div_yield is not None else None,
+            "financing_cf": fin_cf,
+            "share_count_growth_yoy": round(share_gr, 4) if share_gr is not None else None,
+            "inventory_growth_yoy": round(inv_gr, 4) if inv_gr is not None else None,
+            "is_decelerating": is_decelerating,
+            "is_inventory_outpacing_sales": is_inventory_outpacing_sales,
+            "is_heavy_reinvestment": is_heavy_reinvestment,
+            "is_returning_capital": is_returning_capital,
+            "is_raising_capital": is_raising_capital,
+        }
+
+        if ocf_v is None and op_mgn is None and primary_growth is None:
+            return {
+                "phase": "unavailable",
+                "label": "Unavailable",
+                "short_label": "N/A",
+                "tagline": "Insufficient financial statement history to classify business phase.",
+                "watch_transition": False,
+                "watch_label": None,
+                "watch_reasons": [],
+                "summary": "Operating cash flow, operating margin, and revenue growth data are unavailable for phase classification.",
+                "criteria_matched": [],
+                "signals": signals_payload,
+            }
+
+        is_unprofitable = (op_mgn is not None and op_mgn < 0) or (ocf_v is not None and ocf_v < 0)
+        is_cash_profitable = (ocf_v is not None and ocf_v > 0) and (op_mgn is None or op_mgn > 0)
+
+        phase = "mature"
+        label = "Mature"
+        short_label = "Mature"
+        tagline = "Core expansion slowing; harvesting cash flow and returning capital."
+        watch_transition = False
+        watch_label: Optional[str] = None
+        watch_reasons: List[str] = []
+        criteria_matched: List[str] = []
+
+        # 1. Start-Up Phase
+        if is_unprofitable and (
+            (primary_growth is not None and primary_growth > 0.15)
+            or (
+                ocf_v is not None
+                and ocf_v < 0
+                and (op_mgn is not None and op_mgn < 0)
+                and is_raising_capital
+                and (primary_growth is None or primary_growth >= 0.0)
+            )
+        ):
+            phase = "startup"
+            label = "Start-Up"
+            short_label = "Start-Up"
+            tagline = "Proving the business model and unit economics — highest execution risk."
+            if op_mgn is not None and op_mgn < 0:
+                criteria_matched.append(f"Negative operating margin ({op_mgn:.1f}%)")
+            if ocf_v is not None and ocf_v < 0:
+                criteria_matched.append(f"Negative OCF ({self._format_currency(ocf_v)})")
+            if primary_growth is not None:
+                criteria_matched.append(f"Revenue growth at {primary_growth:.1%}")
+            if capital_raise_signals:
+                criteria_matched.append("Capital funding: " + ", ".join(capital_raise_signals))
+
+            parts = []
+            if op_mgn is not None and op_mgn < 0:
+                parts.append(f"negative operating margin ({op_mgn:.1f}%)")
+            if ocf_v is not None and ocf_v < 0:
+                parts.append(f"negative OCF ({self._format_currency(ocf_v)})")
+            profit_clause = " and ".join(parts) if parts else "pre-profit unit economics"
+            growth_clause = (
+                f" with {primary_growth:.1%} revenue growth"
+                if primary_growth is not None
+                else ""
+            )
+            funding_clause = (
+                f", supported by {', '.join(capital_raise_signals)}"
+                if capital_raise_signals
+                else ""
+            )
+            summary = (
+                f"Classified as Start-Up due to {profit_clause}{growth_clause}{funding_clause}. "
+                f"Peter Lynch considered this the riskiest phase until cash flow turns sustainably positive."
+            )
+
+        # 2. Rapid Expansion Phase
+        elif (
+            is_cash_profitable
+            and primary_growth is not None
+            and primary_growth >= 0.15
+            and is_heavy_reinvestment
+        ):
+            phase = "rapid_expansion"
+            label = "Rapid Expansion"
+            short_label = "Expansion"
+            tagline = "Proven business scaling into new markets — Lynch's sweet spot."
+
+            criteria_matched.append(f"Positive OCF ({self._format_currency(ocf_v)})")
+            if op_mgn is not None:
+                criteria_matched.append(f"Positive operating margin ({op_mgn:.1f}%)")
+            criteria_matched.append(f"Strong revenue growth ({primary_growth:.1%} ≥ 15%)")
+            criteria_matched.append("Heavy reinvestment: " + ", ".join(reinvest_signals[:2]))
+
+            if is_decelerating and baseline_growth is not None and rev_recent is not None:
+                watch_reasons.append(
+                    f"Revenue growth decelerated to {rev_recent:.1%} vs. {baseline_growth:.1%} {baseline_label} CAGR."
+                )
+            if is_inventory_outpacing_sales and inventory_watch_detail:
+                watch_reasons.append(inventory_watch_detail)
+
+            if watch_reasons:
+                watch_transition = True
+                watch_label = "Late-Stage Watch"
+
+            mgn_clause = f" and {op_mgn:.1f}% operating margin" if op_mgn is not None else ""
+            reinvest_clause = ", ".join(reinvest_signals[:2])
+            summary = (
+                f"Classified as Rapid Expansion: positive OCF ({self._format_currency(ocf_v)}){mgn_clause} "
+                f"paired with {primary_growth:.1%} revenue growth and active reinvestment ({reinvest_clause})."
+            )
+            if watch_transition:
+                summary += " Late-Stage Watch triggered—monitor for signs of growth maturing."
+
+        # 3. Turnaround / Pressured (unprofitable + slow/contracting top line)
+        elif is_unprofitable and (primary_growth is None or primary_growth <= 0.15):
+            phase = "turnaround"
+            label = "Turnaround / Pressured"
+            short_label = "Turnaround"
+            tagline = "Cash flow or operating margins are negative without hyper-growth offset."
+            if op_mgn is not None and op_mgn < 0:
+                criteria_matched.append(f"Negative operating margin ({op_mgn:.1f}%)")
+            if ocf_v is not None and ocf_v < 0:
+                criteria_matched.append(f"Negative OCF ({self._format_currency(ocf_v)})")
+            if primary_growth is not None:
+                criteria_matched.append(f"Revenue growth at {primary_growth:.1%} (≤ 15%)")
+
+            profit_bits = []
+            if ocf_v is not None and ocf_v < 0:
+                profit_bits.append(f"negative OCF ({self._format_currency(ocf_v)})")
+            if op_mgn is not None and op_mgn < 0:
+                profit_bits.append(f"negative operating margin ({op_mgn:.1f}%)")
+            growth_txt = (
+                f" with {primary_growth:.1%} revenue growth"
+                if primary_growth is not None
+                else ""
+            )
+            summary = (
+                f"Outside Lynch's three healthy growth phases: {' and '.join(profit_bits)}{growth_txt}. "
+                f"Evaluate balance-sheet cash vs. debt before treating as a turnaround."
+            )
+
+        # 4. Mature / Saturation Phase (default for cash-generative companies below 15% growth or returning heavy capital)
+        else:
+            phase = "mature"
+            label = "Mature"
+            short_label = "Mature"
+            tagline = "Core expansion slowing; harvesting cash flow and returning capital."
+            if ocf_v is not None and ocf_v > 0:
+                criteria_matched.append(f"Positive OCF ({self._format_currency(ocf_v)})")
+            if primary_growth is not None:
+                if primary_growth < 0.12:
+                    criteria_matched.append(f"Moderate/slowing revenue growth ({primary_growth:.1%} < 12%)")
+                elif is_decelerating:
+                    criteria_matched.append(f"Decelerating revenue growth ({primary_growth:.1%})")
+                else:
+                    criteria_matched.append(f"Revenue growth at {primary_growth:.1%}")
+            if capex_da is not None:
+                capex_desc = (
+                    "maintenance range"
+                    if 0.7 <= capex_da <= 1.3
+                    else ("below replacement" if capex_da < 0.7 else "elevated reinvestment")
+                )
+                criteria_matched.append(f"CapEx/D&A at {capex_da:.2f}× ({capex_desc})")
+            if capital_return_signals:
+                criteria_matched.append("Capital return: " + ", ".join(capital_return_signals[:2]))
+
+            ocf_txt = f"positive OCF ({self._format_currency(ocf_v)})" if ocf_v is not None else "cash generation"
+            growth_txt = (
+                f" and {primary_growth:.1%} revenue growth"
+                if primary_growth is not None
+                else ""
+            )
+            capex_txt = f", CapEx/D&A at {capex_da:.2f}×" if capex_da is not None else ""
+            ret_txt = (
+                f", and capital returns ({', '.join(capital_return_signals[:2])})"
+                if capital_return_signals
+                else ""
+            )
+            summary = (
+                f"Classified as Mature: {ocf_txt}{growth_txt}{capex_txt}{ret_txt}. "
+                f"At this stage, returns depend more on valuation discipline, cash yield, and capital allocation than rapid market expansion."
+            )
+
+        return {
+            "phase": phase,
+            "label": label,
+            "short_label": short_label,
+            "tagline": tagline,
+            "watch_transition": watch_transition,
+            "watch_label": watch_label,
+            "watch_reasons": watch_reasons,
+            "summary": summary,
+            "criteria_matched": criteria_matched,
+            "signals": signals_payload,
+        }
+

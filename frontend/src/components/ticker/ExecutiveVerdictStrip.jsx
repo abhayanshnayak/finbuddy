@@ -4,8 +4,11 @@ import {
   ShieldAlert,
   TrendingDown,
   TrendingUp,
+  Eye,
 } from 'lucide-react';
 import InfoTooltip from '../ui/InfoTooltip';
+import BusinessPhaseHelpDialog from '../ui/BusinessPhaseHelpDialog';
+import { getBusinessPhaseStyle } from '../../utils/businessPhaseStyles';
 import {
   formatPrice,
   formatPercent,
@@ -56,6 +59,9 @@ export default function ExecutiveVerdictStrip({ report }) {
   const quadrant = report.qualitative?.competitors?.market_structure_verdict?.quadrant;
   const ruleOf40 = derived.rule_of_40;
   const ruleOf40IsTtm = derived.computation_rule_of_40_details?.basis === 'TTM';
+  const businessPhase = derived.business_phase;
+  const phaseStyle = getBusinessPhaseStyle(businessPhase?.phase);
+  const PhaseIcon = phaseStyle.Icon;
 
   // Build horizontal price ladder markers when at least currentPrice and 1 valuation exist
   const ladderPoints = [
@@ -232,6 +238,28 @@ export default function ExecutiveVerdictStrip({ report }) {
               </span>
             ) : (
               <span className="text-sm font-semibold text-ink">4-M Assessment Ready</span>
+            )}
+
+            {businessPhase && businessPhase.phase !== 'unavailable' && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  title={businessPhase.summary}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${phaseStyle.badgeClass}`}
+                >
+                  <PhaseIcon className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+                  <span>{businessPhase.label}</span>
+                </span>
+                {businessPhase.watch_transition && (
+                  <span
+                    title={(businessPhase.watch_reasons || []).join(' ')}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30"
+                  >
+                    <Eye className="w-2.5 h-2.5 flex-shrink-0" aria-hidden="true" />
+                    <span>Watch</span>
+                  </span>
+                )}
+                <BusinessPhaseHelpDialog compact activePhase={businessPhase.phase} />
+              </div>
             )}
           </div>
 

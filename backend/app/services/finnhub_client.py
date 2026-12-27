@@ -307,6 +307,10 @@ class FinnhubClient:
             "eps": [],
             "capex": [],
             "da": [],
+            "rd": [],
+            "financing_cash_flow": [],
+            "inventory": [],
+            "shares_diluted": [],
             "working_capital": [],
             "working_capital_change": []
         }
@@ -327,6 +331,24 @@ class FinnhubClient:
             eps = get_val(report, "ic", ["us-gaap_EarningsPerShareDiluted", "us-gaap_EarningsPerShareBasic"])
             capex = get_val(report, *self.CAPEX_CONCEPTS)
             da = get_val(report, "cf", ["us-gaap_DepreciationDepletionAndAmortization", "us-gaap_DepreciationDepletionAndAmortizationContinuingOperations", "us-gaap_DepreciationAndAmortization", "us-gaap_Depreciation", "us-gaap_DepreciationAmortizationAndAccretionNet"])
+            rd = get_opt_val(report, "ic", [
+                "us-gaap_ResearchAndDevelopmentExpense",
+                "us-gaap_ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost",
+                "us-gaap_ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost",
+            ])
+            fin_cf = get_opt_val(report, "cf", [
+                "us-gaap_NetCashProvidedByUsedInFinancingActivities",
+                "us-gaap_NetCashProvidedByUsedInFinancingActivitiesContinuingOperations",
+            ])
+            inventory = get_opt_val(report, "bs", [
+                "us-gaap_InventoryNet",
+                "us-gaap_InventoryFinishedGoods",
+                "us-gaap_InventoryGross",
+            ])
+            shares_diluted = get_opt_val(report, "ic", [
+                "us-gaap_WeightedAverageNumberOfDilutedSharesOutstanding",
+                "us-gaap_WeightedAverageNumberOfSharesOutstandingBasic",
+            ])
 
             # Non-Cash Working Capital (Balance Sheet):
             # NCWC = (Current Assets - Cash & Short-Term Investments) - (Current Liabilities - Short-Term Debt)
@@ -385,6 +407,14 @@ class FinnhubClient:
             history["eps"].append({"year": year, "value": eps})
             history["capex"].append({"year": year, "value": capex})
             history["da"].append({"year": year, "value": da})
+            if rd is not None:
+                history["rd"].append({"year": year, "value": rd})
+            if fin_cf is not None:
+                history["financing_cash_flow"].append({"year": year, "value": fin_cf})
+            if inventory is not None:
+                history["inventory"].append({"year": year, "value": inventory})
+            if shares_diluted is not None and shares_diluted > 0:
+                history["shares_diluted"].append({"year": year, "value": shares_diluted})
             history["working_capital"].append({"year": year, "value": ncwc if ncwc is not None else 0.0, "available": ncwc is not None})
             history["working_capital_change"].append({"year": year, "value": wc_change, "source": wc_source})
 

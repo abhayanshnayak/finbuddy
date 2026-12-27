@@ -249,4 +249,11 @@ export const GLOSSARY = {
     formula: 'Qualitative positioning + scale & cash-flow maturity',
     benchmark: 'Blend Established anchors with selective Future Potential upside',
   },
+  businessPhase: {
+    title: 'Business Phase (Peter Lynch)',
+    summary:
+      'Classifies a business into Peter Lynch’s three lifecycle phases from One Up on Wall Street—Start-Up, Rapid Expansion, or Mature—using operating cash flow, operating margins, revenue growth, CapEx/D&A, R&D intensity, and capital returns.',
+    formula: 'OCF, Operating Margin, Revenue Growth, CapEx ÷ D&A, R&D ÷ Revenue, Financing CF & Payout',
+    benchmark: 'Lynch favored Rapid Expansion (proven model + ≥15% growth + heavy reinvestment)',
+  },
 };

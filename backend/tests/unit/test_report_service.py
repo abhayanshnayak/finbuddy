@@ -881,5 +881,52 @@ def test_computeReportFromRawPaybackTime_usesOwnerEarningsIncludingWorkingCapita
     assert "zero or negative" in vals_neg["computation_payback_details"].lower()
 
 
+def test_computeReportFromRaw_includesPeterLynchBusinessPhase(calculator):
+    raw_data = {
+        "ticker": "GROW",
+        "profile": {"name": "Growth Co", "shareOutstanding": 500},
+        "metrics": {
+            "metric": {
+                "marketCapitalization": 50000,
+                "operatingMarginTTM": 22.5,
+                "revenueGrowthTTMYoy": 24.0,
+                "revenueGrowth5Y": 38.0,
+                "payoutRatioTTM": 0.0,
+            }
+        },
+        "financials": {
+            "history": {
+                "revenue": [
+                    {"year": 2023, "value": 4e9},
+                    {"year": 2024, "value": 5e9},
+                ],
+                "operating_cash_flow": [
+                    {"year": 2023, "value": 900e6},
+                    {"year": 2024, "value": 1.2e9},
+                ],
+                "capex": [{"year": 2024, "value": -450e6}],
+                "da": [{"year": 2024, "value": 250e6}],
+                "rd": [{"year": 2024, "value": 750e6}],
+                "inventory": [
+                    {"year": 2023, "value": 200e6},
+                    {"year": 2024, "value": 290e6},
+                ],
+            }
+        },
+        "price_at_storage": 100.0,
+    }
+
+    report = compute_report_from_raw(raw_data, calculator)
+    bp = report["financials"]["derived_metrics"]["business_phase"]
+
+    assert bp["phase"] == "rapid_expansion"
+    assert bp["watch_transition"] is True
+    assert bp["signals"]["capex_to_da"] == pytest.approx(1.8)
+    assert bp["signals"]["rd_to_revenue_pct"] == pytest.approx(15.0)
+    assert bp["signals"]["is_decelerating"] is True
+    assert bp["signals"]["is_inventory_outpacing_sales"] is True
+
+
+
 
 

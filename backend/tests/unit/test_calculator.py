@@ -447,4 +447,78 @@ def test_calculatePaybackTimeOwnerEarnings_handlesPositiveExceeding10YAndNonPosi
     assert "Owner Earnings (FY 2024) is zero or negative" in rationale_neg
 
 
+def test_classifyBusinessPhase_startupRapidExpansionMatureAndWatch(calculator):
+    # 1. Start-Up: unprofitable + >15% revenue growth + raising capital
+    startup = calculator.classify_business_phase(
+        ocf=-120e6,
+        operating_margin_pct=-18.5,
+        revenue_growth_recent=0.42,
+        financing_cf=250e6,
+        share_count_growth_yoy=0.06,
+    )
+    assert startup["phase"] == "startup"
+    assert startup["label"] == "Start-Up"
+    assert startup["watch_transition"] is False
+    assert "Start-Up" in startup["summary"]
+
+    # 2. Rapid Expansion (clean, no watch): positive OCF & margin, >=15% growth, heavy CapEx/D&A
+    expansion = calculator.classify_business_phase(
+        ocf=12e9,
+        operating_margin_pct=24.0,
+        revenue_growth_recent=0.28,
+        revenue_cagr_5y=0.25,
+        capex_to_da=2.1,
+        rd_to_revenue_pct=14.0,
+        dividend_payout_pct=0.0,
+        inventory_growth_yoy=0.18,
+    )
+    assert expansion["phase"] == "rapid_expansion"
+    assert expansion["label"] == "Rapid Expansion"
+    assert expansion["watch_transition"] is False
+    assert expansion["signals"]["is_heavy_reinvestment"] is True
+
+    # 3. Rapid Expansion with Late-Stage Watch (revenue decelerating + inventory outpacing sales)
+    watch_expansion = calculator.classify_business_phase(
+        ocf=8e9,
+        operating_margin_pct=19.0,
+        revenue_growth_recent=0.16,
+        revenue_cagr_5y=0.32,
+        capex_to_da=1.6,
+        dividend_payout_pct=5.0,
+        inventory_growth_yoy=0.29,
+    )
+    assert watch_expansion["phase"] == "rapid_expansion"
+    assert watch_expansion["watch_transition"] is True
+    assert watch_expansion["watch_label"] == "Late-Stage Watch"
+    assert len(watch_expansion["watch_reasons"]) == 2
+    assert any("decelerated" in r.lower() for r in watch_expansion["watch_reasons"])
+    assert any("inventory" in r.lower() for r in watch_expansion["watch_reasons"])
+
+    # 4. Mature: positive OCF, <12% revenue growth, CapEx/D&A near 1.0, returning capital
+    mature = calculator.classify_business_phase(
+        ocf=115e9,
+        operating_margin_pct=31.5,
+        revenue_growth_recent=0.06,
+        revenue_cagr_5y=0.08,
+        capex_to_da=1.05,
+        dividend_payout_pct=18.0,
+        financing_cf=-95e9,
+        share_count_growth_yoy=-0.03,
+    )
+    assert mature["phase"] == "mature"
+    assert mature["label"] == "Mature"
+    assert mature["watch_transition"] is False
+    assert mature["signals"]["is_returning_capital"] is True
+
+    # 5. Turnaround / Pressured: unprofitable + contracting revenue
+    turnaround = calculator.classify_business_phase(
+        ocf=-500e6,
+        operating_margin_pct=-9.0,
+        revenue_growth_recent=-0.08,
+    )
+    assert turnaround["phase"] == "turnaround"
+    assert turnaround["watch_transition"] is False
+
+
+
 
