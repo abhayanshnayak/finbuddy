@@ -711,6 +711,143 @@ def compute_business_phase(
         inventory_turnover_change_yoy=inventory_turnover_change_yoy,
     )
 
+
+def compute_lynch_category(
+    profile: dict,
+    financials: dict,
+    metrics: dict,
+    big4_ttm: Optional[dict],
+    ttm_cf_growth: Optional[dict],
+    calc: FinancialCalculator,
+    market_cap: Optional[float] = None,
+    sector: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Extracts growth, profitability, industry, and asset inputs to classify Peter Lynch's 6 Stock Categories."""
+    history = (financials or {}).get("history") or {}
+    metric_dict = (metrics or {}).get("metric") or {}
+    series = (metrics or {}).get("series") or {}
+    series_annual = series.get("annual") or {}
+    series_quarterly = series.get("quarterly") or {}
+
+    def _pct_metric_to_ratio(key: str) -> Optional[float]:
+        val = _to_finite_float(metric_dict.get(key))
+        return (val / 100.0) if val is not None else None
+
+    industry = (profile or {}).get("finnhubIndustry") or ""
+    if market_cap is None or market_cap <= 0:
+        mc_m = _to_positive_float(metric_dict.get("marketCapitalization")) or _to_positive_float(
+            (profile or {}).get("marketCapitalization")
+        )
+        market_cap = mc_m * 1_000_000.0 if mc_m is not None else None
+
+    rev_list = history.get("revenue") or []
+    ni_list = history.get("net_income") or []
+    ocf_list = history.get("operating_cash_flow") or []
+    bv_list = history.get("book_value") or []
+
+    # Recent & multi-year Revenue growth
+    rev_growth_recent = _to_finite_float(((ttm_cf_growth or {}).get("revenue_growth_yoy") or {}).get("value"))
+    if rev_growth_recent is None:
+        rev_growth_recent = _pct_metric_to_ratio("revenueGrowthTTMYoy")
+    if rev_growth_recent is None and len(rev_list) >= 2:
+        prev_r = _to_finite_float(rev_list[-2].get("value"))
+        curr_r = _to_finite_float(rev_list[-1].get("value"))
+        if prev_r is not None and curr_r is not None and prev_r > 0:
+            rev_growth_recent = (curr_r / prev_r) - 1.0
+
+    rev_cagr_3y = _safe_history_cagr(rev_list, 3, calc)
+    if rev_cagr_3y is None:
+        rev_cagr_3y = _pct_metric_to_ratio("revenueGrowth3Y")
+
+    rev_cagr_5y = _safe_history_cagr(rev_list, 5, calc)
+    if rev_cagr_5y is None:
+        rev_cagr_5y = _pct_metric_to_ratio("revenueGrowth5Y")
+
+    # Recent & multi-year Earnings growth (EPS metrics preferred, XBRL Net Income fallback)
+    eps_growth_recent = _pct_metric_to_ratio("epsGrowthTTMYoy")
+    if eps_growth_recent is None and len(ni_list) >= 2:
+        prev_ni = _to_finite_float(ni_list[-2].get("value"))
+        curr_ni = _to_finite_float(ni_list[-1].get("value"))
+        if prev_ni is not None and curr_ni is not None and prev_ni > 0 and curr_ni > 0:
+            eps_growth_recent = (curr_ni / prev_ni) - 1.0
+
+    eps_cagr_3y = _pct_metric_to_ratio("epsGrowth3Y")
+    if eps_cagr_3y is None:
+        eps_cagr_3y = _safe_history_cagr(ni_list, 3, calc)
+
+    eps_cagr_5y = _pct_metric_to_ratio("epsGrowth5Y")
+    if eps_cagr_5y is None:
+        eps_cagr_5y = _safe_history_cagr(ni_list, 5, calc)
+
+    # Profitability & Cash Flow
+    net_income_latest = _to_finite_float(((big4_ttm or {}).get("net_income") or {}).get("value"))
+    if net_income_latest is None and ni_list:
+        net_income_latest = _to_finite_float(ni_list[-1].get("value"))
+
+    ocf_val = _to_finite_float(((big4_ttm or {}).get("operating_cash_flow") or {}).get("value"))
+    if ocf_val is None and ocf_list:
+        ocf_val = _to_finite_float(ocf_list[-1].get("value"))
+
+    op_margin_pct = _to_finite_float(metric_dict.get("operatingMarginTTM"))
+    if op_margin_pct is None:
+        op_margin_pct = _to_finite_float(metric_dict.get("operatingMarginAnnual"))
+    if op_margin_pct is None:
+        op_dec = _latest_annual_series_value(series_quarterly.get("operatingMargin"))
+        if op_dec is None:
+            op_dec = _latest_annual_series_value(series_annual.get("operatingMargin"))
+        if op_dec is not None:
+            op_margin_pct = op_dec * 100.0
+
+    # Dividends & Balance Sheet / Valuation
+    dividend_yield_pct = _to_finite_float(metric_dict.get("currentDividendYieldTTM"))
+    if dividend_yield_pct is None:
+        dividend_yield_pct = _to_finite_float(metric_dict.get("dividendYieldIndicatedAnnual"))
+
+    payout_pct = _to_finite_float(metric_dict.get("payoutRatioTTM"))
+    if payout_pct is None:
+        payout_pct = _to_finite_float(metric_dict.get("payoutRatioAnnual"))
+    if payout_pct is None:
+        p_dec = _latest_annual_series_value(series_annual.get("payoutRatio"))
+        if p_dec is not None:
+            payout_pct = p_dec * 100.0
+
+    pb_ratio = _to_positive_float(metric_dict.get("pbQuarterly"))
+    if pb_ratio is None:
+        pb_ratio = _to_positive_float(metric_dict.get("pbAnnual")) or _to_positive_float(metric_dict.get("pb"))
+
+    pe_ttm = _to_positive_float(metric_dict.get("peExclExtraTTM")) or _to_positive_float(metric_dict.get("peTTM"))
+
+    book_value = _to_finite_float(((big4_ttm or {}).get("book_value") or {}).get("value"))
+    if book_value is None and bv_list:
+        book_value = _to_finite_float(bv_list[-1].get("value"))
+
+    total_cash = _to_finite_float((financials or {}).get("latest_cash"))
+    total_debt = _to_finite_float((financials or {}).get("latest_total_debt"))
+
+    return calc.classify_lynch_category(
+        industry=industry,
+        sector=sector,
+        market_cap=market_cap,
+        earnings_growth_recent=eps_growth_recent,
+        earnings_cagr_3y=eps_cagr_3y,
+        earnings_cagr_5y=eps_cagr_5y,
+        revenue_growth_recent=rev_growth_recent,
+        revenue_cagr_3y=rev_cagr_3y,
+        revenue_cagr_5y=rev_cagr_5y,
+        net_income_latest=net_income_latest,
+        net_income_history=ni_list,
+        revenue_history=rev_list,
+        ocf=ocf_val,
+        operating_margin_pct=op_margin_pct,
+        dividend_yield_pct=dividend_yield_pct,
+        dividend_payout_pct=payout_pct,
+        pb_ratio=pb_ratio,
+        total_cash=total_cash,
+        total_debt=total_debt,
+        book_value=book_value,
+        pe_ttm=pe_ttm,
+    )
+
 def build_growth_analysis_context(ticker: str, name: str, financials: dict, metrics: dict, profile: dict, current_price: float) -> dict:
     history = financials.get("history", {})
     ocf_list = history.get("operating_cash_flow", [])
@@ -1019,6 +1156,16 @@ def compute_report_from_raw(raw_data: dict, calc: FinancialCalculator) -> dict:
         ttm_cf_growth=ttm_cf_growth,
         calc=calc,
     )
+    lynch_category = compute_lynch_category(
+        profile=profile,
+        financials=financials,
+        metrics=metrics,
+        big4_ttm=big4_ttm,
+        ttm_cf_growth=ttm_cf_growth,
+        calc=calc,
+        market_cap=market_cap,
+        sector=ai_analysis.get("sector"),
+    )
 
     owner_earnings, cap_rate, cap_rationale, owners_value_details = calc.calculate_10_cap(
         latest_net_income,
@@ -1114,7 +1261,8 @@ def compute_report_from_raw(raw_data: dict, calc: FinancialCalculator) -> dict:
                     "latest_year": str(annual_latest_revenue_year),
                     "explanation": "Measures how much it costs to buy the company's sales."
                 },
-                "business_phase": business_phase
+                "business_phase": business_phase,
+                "lynch_category": lynch_category
             },
             "valuations": {
                 "margin_of_safety_price": mos_price,

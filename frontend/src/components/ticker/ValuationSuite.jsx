@@ -24,7 +24,9 @@ import {
 } from 'recharts';
 import InfoTooltip from '../ui/InfoTooltip';
 import BusinessPhaseHelpDialog from '../ui/BusinessPhaseHelpDialog';
+import LynchCategoryHelpDialog from '../ui/LynchCategoryHelpDialog';
 import { getBusinessPhaseStyle } from '../../utils/businessPhaseStyles';
+import { getLynchCategoryStyle } from '../../utils/lynchCategoryStyles';
 import {
   formatLargeNumber,
   formatSignedCurrency,
@@ -85,6 +87,10 @@ export default function ValuationSuite({ report, onOpenAudit }) {
   const phaseStyle = getBusinessPhaseStyle(businessPhase?.phase);
   const PhaseIcon = phaseStyle.Icon;
   const phaseSignals = businessPhase?.signals || {};
+
+  const lynchCategory = derived.lynch_category;
+  const categoryStyle = getLynchCategoryStyle(lynchCategory?.category);
+  const CategoryIcon = categoryStyle.Icon;
 
   const currentEps = mosDetails?.current_eps ?? 0;
   const sharesOut = ownersValueDetails?.shares_outstanding ?? 0;
@@ -837,8 +843,59 @@ export default function ValuationSuite({ report, onOpenAudit }) {
         </article>
       </div>
 
-      {/* Alternative Valuation Metrics & Lifecycle Phase Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 print-break-avoid">
+      {/* Peter Lynch Signals & Alternative Valuation Metrics (2×2 Grid) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 print-break-avoid">
+        {/* Peter Lynch 6-Category Classification */}
+        <div className="bg-surface border border-line rounded-xl p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-ink inline-flex flex-wrap items-center gap-1.5">
+                <span>Lynch Category</span>
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-subtle border border-line text-ink-muted">
+                  Lynch
+                </span>
+                <LynchCategoryHelpDialog
+                  activeCategory={lynchCategory?.category}
+                  label="6 Categories"
+                />
+              </h3>
+              <p className="text-xs text-ink-muted mt-0.5 leading-snug">
+                {lynchCategory?.playbook ||
+                  'Stock archetype based on growth, scale, cyclicality, and balance-sheet backing'}
+              </p>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold border whitespace-nowrap flex-shrink-0 ${categoryStyle.badgeClass}`}
+            >
+              <CategoryIcon className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+              <span>{lynchCategory?.label || categoryStyle.label}</span>
+            </span>
+          </div>
+
+          {lynchCategory && (
+            <div className="p-3 rounded-lg bg-subtle/70 border border-line text-xs space-y-2">
+              <p className="text-ink-secondary leading-relaxed">{lynchCategory.explanation}</p>
+
+              {lynchCategory.reasons?.length > 0 && (
+                <ul className="space-y-1 pt-1 border-t border-line/70">
+                  {lynchCategory.reasons.map((reason, idx) => (
+                    <li
+                      key={idx}
+                      className="text-[11px] text-ink flex items-start gap-1.5 leading-snug"
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0 ${categoryStyle.dotClass}`}
+                        aria-hidden="true"
+                      />
+                      <span>{reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Peter Lynch Business Phase */}
         <div className="bg-surface border border-line rounded-xl p-5 flex flex-col justify-between gap-3">
           <div className="flex items-start justify-between gap-3">

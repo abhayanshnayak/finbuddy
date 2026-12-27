@@ -33,6 +33,7 @@ from app.services.finnhub_client import FinnhubClient
 from app.services.report_service import (
     compute_big4_ttm,
     compute_business_phase,
+    compute_lynch_category,
     compute_ttm_cash_flow_and_growth,
 )
 
@@ -623,6 +624,16 @@ def extract_curated_company_metrics(
         ttm_cf_growth=ttm_cf_growth,
         calc=calc,
     )
+    lynch_category = compute_lynch_category(
+        profile=profile,
+        financials=financials,
+        metrics=metrics,
+        big4_ttm=big4_ttm,
+        ttm_cf_growth=ttm_cf_growth,
+        calc=calc,
+        market_cap=market_cap,
+        sector=(raw_data.get("ai_analysis") or {}).get("sector"),
+    )
 
     return {
         "ticker": ticker.upper(),
@@ -641,6 +652,7 @@ def extract_curated_company_metrics(
         "net_income_margin_pct": _round_opt(ni_margin_pct, 2),
         "fcf_margin_pct": _round_opt(fcf_margin_pct, 2),
         "business_phase": business_phase,
+        "lynch_category": lynch_category,
         "has_full_report": bool(has_full_report),
         "data_source": data_source,
         "metrics_updated_at": datetime.now(pytz.utc).isoformat(),
@@ -992,6 +1004,7 @@ class CuratedListService:
                 "net_income_margin_pct": metrics_snap.get("net_income_margin_pct"),
                 "fcf_margin_pct": metrics_snap.get("fcf_margin_pct"),
                 "business_phase": metrics_snap.get("business_phase"),
+                "lynch_category": metrics_snap.get("lynch_category"),
                 "has_full_report": bool(metrics_snap.get("has_full_report", False)),
                 "data_source": metrics_snap.get("data_source", "catalog_fallback"),
                 "metrics_updated_at": metrics_snap.get("metrics_updated_at"),

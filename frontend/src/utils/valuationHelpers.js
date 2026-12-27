@@ -256,4 +256,11 @@ export const GLOSSARY = {
     formula: 'OCF, Operating Margin, Revenue Growth, CapEx ÷ D&A, R&D ÷ Revenue, Financing CF & Payout',
     benchmark: 'Lynch favored Rapid Expansion (proven model + ≥15% growth + heavy reinvestment)',
   },
+  lynchCategory: {
+    title: 'Peter Lynch Stock Category',
+    summary:
+      'Auto-tags a company into one of Peter Lynch’s 6 archetypes from One Up on Wall Street—Fast Grower, Stalwart, Slow Grower, Cyclical, Turnaround, or Asset Play—to match the right investing playbook to the business.',
+    formula: 'Growth rate, market cap, industry cyclicality, earnings trajectory, dividends, and P/B / net cash',
+    benchmark: 'Fast Growers (20%+), Stalwarts (10–12%), Slow Growers (2–4%)',
+  },
 };

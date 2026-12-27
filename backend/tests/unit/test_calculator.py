@@ -520,5 +520,101 @@ def test_classifyBusinessPhase_startupRapidExpansionMatureAndWatch(calculator):
     assert turnaround["watch_transition"] is False
 
 
+def test_classifyLynchCategory_coversAllSixCategoriesWithExplanations(calculator):
+    # 1. Fast Grower
+    fg = calculator.classify_lynch_category(
+        industry="Semiconductors",
+        market_cap=80e9,
+        earnings_cagr_3y=0.34,
+        revenue_cagr_3y=0.29,
+        net_income_latest=9e9,
+        ocf=11e9,
+        operating_margin_pct=32.0,
+    )
+    assert fg["category"] == "fast_grower"
+    assert fg["label"] == "Fast Grower"
+    assert "Fast Grower" in fg["explanation"]
+    assert len(fg["reasons"]) >= 2
+
+    # 2. Stalwart
+    stalwart = calculator.classify_lynch_category(
+        industry="Technology",
+        market_cap=2800e9,
+        earnings_cagr_3y=0.11,
+        revenue_cagr_3y=0.08,
+        net_income_latest=95e9,
+        ocf=115e9,
+        operating_margin_pct=31.0,
+    )
+    assert stalwart["category"] == "stalwart"
+    assert stalwart["label"] == "Stalwart"
+    assert "Stalwart" in stalwart["explanation"]
+
+    # 3. Slow Grower
+    slow = calculator.classify_lynch_category(
+        industry="Utilities",
+        market_cap=65e9,
+        earnings_cagr_3y=0.03,
+        revenue_cagr_3y=0.025,
+        net_income_latest=4e9,
+        ocf=8e9,
+        operating_margin_pct=22.0,
+        dividend_yield_pct=4.2,
+        dividend_payout_pct=68.0,
+    )
+    assert slow["category"] == "slow_grower"
+    assert slow["label"] == "Slow Grower"
+    assert "4.20%" in slow["explanation"]
+
+    # 4. Cyclical
+    cyclical = calculator.classify_lynch_category(
+        industry="Automobiles",
+        market_cap=45e9,
+        earnings_cagr_3y=0.14,
+        revenue_cagr_3y=0.07,
+        net_income_latest=4e9,
+        ocf=9e9,
+        operating_margin_pct=6.5,
+        pe_ttm=7.5,
+    )
+    assert cyclical["category"] == "cyclical"
+    assert cyclical["label"] == "Cyclical"
+    assert "Automobiles" in cyclical["explanation"]
+
+    # 5. Turnaround
+    turnaround = calculator.classify_lynch_category(
+        industry="Aerospace",
+        market_cap=90e9,
+        revenue_growth_recent=-0.06,
+        net_income_latest=-4.5e9,
+        ocf=-2.0e9,
+        operating_margin_pct=-7.2,
+        total_cash=12e9,
+        total_debt=55e9,
+    )
+    assert turnaround["category"] == "turnaround"
+    assert turnaround["label"] == "Turnaround"
+    assert "debt" in turnaround["explanation"].lower()
+
+    # 6. Asset Play
+    asset_play = calculator.classify_lynch_category(
+        industry="Financial Services",
+        market_cap=5e9,
+        revenue_cagr_3y=0.04,
+        earnings_cagr_3y=0.05,
+        net_income_latest=400e6,
+        ocf=500e6,
+        pb_ratio=0.68,
+        book_value=7.4e9,
+        total_cash=3.0e9,
+        total_debt=0.5e9,
+    )
+    assert asset_play["category"] == "asset_play"
+    assert asset_play["label"] == "Asset Play"
+    assert "Asset Play" in asset_play["explanation"]
+    assert any("net cash" in r.lower() or "p/b" in r.lower() for r in asset_play["reasons"])
+
+
+
 
 

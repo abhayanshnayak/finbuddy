@@ -1067,3 +1067,456 @@ class FinancialCalculator:
             "signals": signals_payload,
         }
 
+    CYCLICAL_INDUSTRY_KEYWORDS = (
+        "automobile",
+        "auto component",
+        "airline",
+        "metals",
+        "mining",
+        "steel",
+        "oil",
+        "energy",
+        "chemical",
+        "construction",
+        "building",
+        "homebuild",
+        "machinery",
+        "marine",
+        "shipping",
+        "paper",
+        "forest",
+        "packaging",
+        "commodity",
+    )
+
+    CYCLICAL_PRONE_KEYWORDS = (
+        "semiconductor",
+        "hotel",
+        "restaurant",
+        "leisure",
+        "travel",
+        "cruise",
+        "resort",
+        "material",
+        "industrial",
+        "transport",
+        "freight",
+        "logistics",
+        "retail",
+        "apparel",
+    )
+
+    def classify_lynch_category(
+        self,
+        industry: Optional[str] = None,
+        sector: Optional[str] = None,
+        market_cap: Optional[float] = None,
+        earnings_growth_recent: Optional[float] = None,
+        earnings_cagr_3y: Optional[float] = None,
+        earnings_cagr_5y: Optional[float] = None,
+        revenue_growth_recent: Optional[float] = None,
+        revenue_cagr_3y: Optional[float] = None,
+        revenue_cagr_5y: Optional[float] = None,
+        net_income_latest: Optional[float] = None,
+        net_income_history: Optional[List[Dict[str, Any]]] = None,
+        revenue_history: Optional[List[Dict[str, Any]]] = None,
+        ocf: Optional[float] = None,
+        operating_margin_pct: Optional[float] = None,
+        dividend_yield_pct: Optional[float] = None,
+        dividend_payout_pct: Optional[float] = None,
+        pb_ratio: Optional[float] = None,
+        total_cash: Optional[float] = None,
+        total_debt: Optional[float] = None,
+        book_value: Optional[float] = None,
+        pe_ttm: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Classifies a company into Peter Lynch's 6 Stock Categories (One Up on Wall Street):
+        Fast Grower, Stalwart, Slow Grower, Cyclical, Turnaround, or Asset Play,
+        along with a data-backed explanation of why the category was chosen.
+        """
+        def _clean(val: Optional[float]) -> Optional[float]:
+            if val is None or isinstance(val, bool):
+                return None
+            try:
+                f = float(val)
+            except (TypeError, ValueError):
+                return None
+            return f if (f == f and abs(f) != float("inf")) else None
+
+        mc = _clean(market_cap)
+        eps_1y = _clean(earnings_growth_recent)
+        eps_3y = _clean(earnings_cagr_3y)
+        eps_5y = _clean(earnings_cagr_5y)
+        rev_1y = _clean(revenue_growth_recent)
+        rev_3y = _clean(revenue_cagr_3y)
+        rev_5y = _clean(revenue_cagr_5y)
+        ni_val = _clean(net_income_latest)
+        ocf_v = _clean(ocf)
+        op_mgn = _clean(operating_margin_pct)
+        div_yield = _clean(dividend_yield_pct)
+        payout_pct = _clean(dividend_payout_pct)
+        pb = _clean(pb_ratio)
+        cash_v = _clean(total_cash)
+        debt_v = _clean(total_debt)
+        bv_v = _clean(book_value)
+        pe_v = _clean(pe_ttm)
+
+        ind_raw = str(industry or "").strip()
+        sec_raw = str(sector or "").strip()
+        ind_text = f"{ind_raw} {sec_raw}".lower()
+
+        if pb is None and mc is not None and mc > 0 and bv_v is not None and bv_v > 0:
+            pb = mc / bv_v
+
+        net_cash = (
+            (cash_v - debt_v)
+            if (cash_v is not None and debt_v is not None)
+            else None
+        )
+        net_cash_to_mcap = (
+            (net_cash / mc)
+            if (net_cash is not None and mc is not None and mc > 0)
+            else None
+        )
+
+        # Anchor earnings & revenue growth rates (prefer multi-year 3Y/5Y for structural trend)
+        eps_anchor = eps_3y if eps_3y is not None else (eps_5y if eps_5y is not None else eps_1y)
+        eps_anchor_label = (
+            "3Y EPS/NI CAGR"
+            if eps_3y is not None
+            else ("5Y EPS/NI CAGR" if eps_5y is not None else ("1Y EPS growth" if eps_1y is not None else None))
+        )
+        rev_anchor = rev_3y if rev_3y is not None else (rev_5y if rev_5y is not None else rev_1y)
+        rev_anchor_label = (
+            "3Y revenue CAGR"
+            if rev_3y is not None
+            else ("5Y revenue CAGR" if rev_5y is not None else ("1Y revenue growth" if rev_1y is not None else None))
+        )
+
+        # Effective growth balances earnings growth against revenue growth (prevents low-base EPS distortion)
+        if eps_anchor is not None and rev_anchor is not None:
+            if eps_anchor > 0 and rev_anchor > 0 and eps_anchor > (rev_anchor * 2.0 + 0.15):
+                effective_growth = (eps_anchor + rev_anchor) / 2.0
+            else:
+                effective_growth = eps_anchor
+        elif eps_anchor is not None:
+            effective_growth = eps_anchor
+        else:
+            effective_growth = rev_anchor
+
+        # Inspect historical earnings & revenue swings for cyclicality / profit collapse
+        ni_vals = [
+            _clean(item.get("value"))
+            for item in (net_income_history or [])[-6:]
+            if isinstance(item, dict)
+        ]
+        ni_vals = [v for v in ni_vals if v is not None]
+
+        rev_vals = [
+            _clean(item.get("value"))
+            for item in (revenue_history or [])[-6:]
+            if isinstance(item, dict)
+        ]
+        rev_vals = [v for v in rev_vals if v is not None and v > 0]
+
+        has_rev_down_year = False
+        has_rev_rebound_year = False
+        for idx in range(1, len(rev_vals)):
+            yoy = (rev_vals[idx] / rev_vals[idx - 1]) - 1.0
+            if yoy <= -0.10:
+                has_rev_down_year = True
+            if yoy >= 0.15:
+                has_rev_rebound_year = True
+
+        ni_large_drops = 0
+        ni_large_rebounds = 0
+        for idx in range(1, len(ni_vals)):
+            prev_n, curr_n = ni_vals[idx - 1], ni_vals[idx]
+            if prev_n > 0 and curr_n < prev_n * 0.60:
+                ni_large_drops += 1
+            elif prev_n > 0 and curr_n > prev_n * 1.40:
+                ni_large_rebounds += 1
+            elif prev_n < 0 and curr_n > 0:
+                ni_large_rebounds += 1
+
+        has_cyclical_swings = bool(
+            (has_rev_down_year and has_rev_rebound_year)
+            or (ni_large_drops >= 1 and ni_large_rebounds >= 1 and (rev_anchor is None or rev_anchor < 0.18))
+        )
+
+        is_classic_cyclical_industry = any(kw in ind_text for kw in self.CYCLICAL_INDUSTRY_KEYWORDS)
+        is_cyclical_prone_industry = any(kw in ind_text for kw in self.CYCLICAL_PRONE_KEYWORDS)
+
+        # Detect severe earnings collapse from a recent profitable peak
+        recent_ni_peak = max((v for v in ni_vals[:-1] if v > 0), default=None) if len(ni_vals) >= 2 else None
+        latest_ni_effective = ni_val if ni_val is not None else (ni_vals[-1] if ni_vals else None)
+        severe_profit_collapse = bool(
+            recent_ni_peak is not None
+            and latest_ni_effective is not None
+            and latest_ni_effective < recent_ni_peak * 0.35
+            and (rev_1y is None or rev_1y < 0.05)
+        )
+
+        is_unprofitable = (
+            (latest_ni_effective is not None and latest_ni_effective < 0)
+            or (ocf_v is not None and ocf_v < 0)
+            or (op_mgn is not None and op_mgn < 0)
+        )
+
+        is_asset_backed = bool(
+            (net_cash_to_mcap is not None and net_cash_to_mcap >= 0.35)
+            or (
+                pb is not None
+                and 0 < pb <= 0.85
+                and (debt_v is None or bv_v is None or bv_v <= 0 or debt_v <= bv_v * 1.5)
+            )
+        )
+
+        signals_payload = {
+            "industry": ind_raw or None,
+            "market_cap": mc,
+            "effective_growth": round(effective_growth, 4) if effective_growth is not None else None,
+            "earnings_growth": round(eps_anchor, 4) if eps_anchor is not None else None,
+            "revenue_growth": round(rev_anchor, 4) if rev_anchor is not None else None,
+            "operating_margin_pct": round(op_mgn, 2) if op_mgn is not None else None,
+            "dividend_yield_pct": round(div_yield, 2) if div_yield is not None else None,
+            "dividend_payout_pct": round(payout_pct, 2) if payout_pct is not None else None,
+            "pb_ratio": round(pb, 2) if pb is not None else None,
+            "pe_ttm": round(pe_v, 2) if pe_v is not None else None,
+            "net_cash": net_cash,
+            "net_cash_to_mcap": round(net_cash_to_mcap, 4) if net_cash_to_mcap is not None else None,
+            "is_cyclical_industry": is_classic_cyclical_industry,
+            "has_cyclical_swings": has_cyclical_swings,
+        }
+
+        if (
+            effective_growth is None
+            and latest_ni_effective is None
+            and ocf_v is None
+            and op_mgn is None
+            and not is_classic_cyclical_industry
+            and not is_asset_backed
+        ):
+            return {
+                "category": "unavailable",
+                "label": "Unavailable",
+                "short_label": "N/A",
+                "playbook": "Insufficient financial history to assign a Peter Lynch stock category.",
+                "explanation": "Growth, profitability, industry, and balance-sheet signals are unavailable for Lynch classification.",
+                "reasons": [],
+                "signals": signals_payload,
+            }
+
+        reasons: List[str] = []
+
+        # 1. Turnaround: Unprofitable without hyper-growth, OR severe profit collapse on stalled sales
+        if (is_unprofitable and (rev_anchor is None or rev_anchor < 0.15) and (rev_1y is None or rev_1y < 0.15)) or (
+            severe_profit_collapse and (rev_anchor is None or rev_anchor < 0.08)
+        ):
+            category = "turnaround"
+            label = "Turnaround"
+            short_label = "Turnaround"
+            playbook = "Check cash vs. debt survival runway first, then look for early signs of operational recovery."
+
+            if latest_ni_effective is not None and latest_ni_effective < 0:
+                reasons.append(f"Negative net income ({self._format_currency(latest_ni_effective)})")
+            if ocf_v is not None and ocf_v < 0:
+                reasons.append(f"Negative operating cash flow ({self._format_currency(ocf_v)})")
+            if op_mgn is not None and op_mgn < 0:
+                reasons.append(f"Negative operating margin ({op_mgn:.1f}%)")
+            if severe_profit_collapse and recent_ni_peak is not None and latest_ni_effective is not None:
+                reasons.append(
+                    f"Profit dropped sharply from {self._format_currency(recent_ni_peak)} peak to {self._format_currency(latest_ni_effective)}"
+                )
+            if rev_1y is not None:
+                reasons.append(f"Subdued top-line momentum ({rev_1y:.1%} YoY revenue growth)")
+
+            balance_clause = ""
+            if cash_v is not None and debt_v is not None:
+                if cash_v >= debt_v:
+                    balance_clause = f" Balance sheet holds {self._format_currency(cash_v)} cash vs. {self._format_currency(debt_v)} debt (net cash cushion)."
+                else:
+                    balance_clause = f" Watch balance-sheet risk: {self._format_currency(debt_v)} total debt vs. {self._format_currency(cash_v)} cash."
+
+            explanation = (
+                f"Classified as a Turnaround because earnings/cash flow are under pressure "
+                f"({'; '.join(reasons[:2])}) without hyper-growth to offset the losses.{balance_clause}"
+            )
+
+        # 2. Asset Play: Overlooked balance-sheet value (Net Cash >= 35% of Market Cap or P/B <= 0.85x)
+        elif is_asset_backed and (effective_growth is None or effective_growth < 0.20):
+            category = "asset_play"
+            label = "Asset Play"
+            short_label = "Asset Play"
+            playbook = "Compare Market Cap to net cash, book equity, or hidden assets—ensure debt isn't eroding asset value."
+
+            if net_cash_to_mcap is not None and net_cash_to_mcap >= 0.35 and net_cash is not None:
+                reasons.append(
+                    f"Net cash ({self._format_currency(net_cash)}) equals {net_cash_to_mcap:.0%} of market cap"
+                )
+            if pb is not None and 0 < pb <= 0.85:
+                reasons.append(f"Trading below book value at {pb:.2f}× P/B")
+            if effective_growth is not None:
+                reasons.append(f"Modest operating growth ({effective_growth:.1%}) puts focus on balance-sheet value")
+
+            explanation = (
+                f"Classified as an Asset Play because the market prices the stock at a steep discount to tangible backing "
+                f"({'; '.join(reasons[:2])}). Under Lynch's framework, value realization depends on asset monetization or re-rating."
+            )
+
+        # 3. Cyclical: Classic cyclical industry OR cyclical-prone sector with boom-bust swings
+        elif (
+            is_classic_cyclical_industry
+            or (is_cyclical_prone_industry and has_cyclical_swings)
+        ) and not (
+            not is_classic_cyclical_industry
+            and effective_growth is not None
+            and effective_growth >= 0.22
+            and not has_rev_down_year
+        ):
+            category = "cyclical"
+            label = "Cyclical"
+            short_label = "Cyclical"
+            playbook = "Timing matters most: watch inventories and economic cycles—a low P/E often signals a cycle peak, not a bargain."
+
+            if ind_raw:
+                reasons.append(f"Operates in a cyclical industry ({ind_raw})")
+            if has_cyclical_swings:
+                reasons.append("Historical revenue/earnings show multi-year boom-bust swings")
+            if pe_v is not None and pe_v > 0:
+                reasons.append(f"Current P/E of {pe_v:.1f}× (evaluate against mid-cycle earnings)")
+            if div_yield is not None and div_yield >= 1.5:
+                reasons.append(f"Dividend yield of {div_yield:.1f}%")
+
+            ind_clause = f"in the cyclical {ind_raw} industry" if ind_raw else "with cyclical economics"
+            swing_clause = (
+                " with pronounced multi-year profit/revenue swings"
+                if has_cyclical_swings
+                else " where sales and margins move closely with macroeconomic and commodity cycles"
+            )
+            explanation = (
+                f"Classified as a Cyclical because the company operates {ind_clause}{swing_clause}. "
+                f"Lynch warned not to mistake cyclical rebound years for permanent Fast Grower compounding."
+            )
+
+        # 4. Fast Grower: 18%+ sustained growth (or 15%+ small/mid-cap, or 25%+ pre-profit rapid scaler)
+        elif (
+            (effective_growth is not None and effective_growth >= 0.18)
+            or (
+                effective_growth is not None
+                and effective_growth >= 0.15
+                and (mc is None or mc < 50e9)
+            )
+            or (
+                rev_anchor is not None
+                and rev_anchor >= 0.20
+                and (latest_ni_effective is None or latest_ni_effective > 0 or rev_1y is not None and rev_1y >= 0.20)
+            )
+        ):
+            category = "fast_grower"
+            label = "Fast Grower"
+            short_label = "Fast Grower"
+            playbook = "Lynch's favorite tenbagger hunt: verify expansion runway, low debt, and reasonable PEG—watch for growth slowing."
+
+            if eps_anchor is not None and eps_anchor_label:
+                reasons.append(f"{eps_anchor_label} of {eps_anchor:.1%}")
+            if rev_anchor is not None and rev_anchor_label:
+                reasons.append(f"{rev_anchor_label} of {rev_anchor:.1%}")
+            if mc is not None and mc > 0:
+                scale_desc = (
+                    "mega-cap scale"
+                    if mc >= 200e9
+                    else ("large-cap scale" if mc >= 50e9 else "mid/small-cap runway")
+                )
+                reasons.append(f"Market cap of {self._format_currency(mc)} ({scale_desc})")
+            if is_unprofitable:
+                reasons.append("Early/pre-profit stage—higher execution risk until OCF and margins stay positive")
+
+            growth_bits = []
+            if rev_anchor is not None and rev_anchor_label:
+                growth_bits.append(f"{rev_anchor:.1%} {rev_anchor_label}")
+            if eps_anchor is not None and eps_anchor_label:
+                growth_bits.append(f"{eps_anchor:.1%} {eps_anchor_label}")
+            growth_txt = " and ".join(growth_bits) if growth_bits else f"{effective_growth:.1%} growth"
+            size_caveat = (
+                " Note: at mega-cap scale, sustaining 20%+ compounding gets harder over time."
+                if (mc is not None and mc >= 250e9)
+                else (
+                    " Note: profitability is still developing, so watch cash burn closely."
+                    if is_unprofitable
+                    else " Fits Lynch's 20%+ Fast Grower profile when backed by a healthy balance sheet."
+                )
+            )
+            explanation = (
+                f"Classified as a Fast Grower driven by rapid expansion ({growth_txt}).{size_caveat}"
+            )
+
+        # 5. Stalwart: Established, profitable 7%–18% steady compounder (Lynch's ~10–12% band)
+        elif (
+            effective_growth is not None
+            and effective_growth >= 0.07
+        ) or (
+            mc is not None
+            and mc >= 50e9
+            and (effective_growth is not None and effective_growth >= 0.05)
+            and (op_mgn is None or op_mgn >= 12.0)
+        ):
+            category = "stalwart"
+            label = "Stalwart"
+            short_label = "Stalwart"
+            playbook = "Durable recession-resistant compounder: buy at a reasonable P/E on dips and consider trimming after 30–50% gains."
+
+            if eps_anchor is not None and eps_anchor_label:
+                reasons.append(f"{eps_anchor_label} of {eps_anchor:.1%} (steady compounder band)")
+            if rev_anchor is not None and rev_anchor_label:
+                reasons.append(f"{rev_anchor_label} of {rev_anchor:.1%}")
+            if mc is not None and mc > 0:
+                reasons.append(f"Established scale ({self._format_currency(mc)} market cap)")
+            if op_mgn is not None:
+                reasons.append(f"Durable profitability ({op_mgn:.1f}% operating margin)")
+
+            scale_txt = f"established scale ({self._format_currency(mc)} market cap)" if (mc is not None and mc >= 10e9) else "profitable scale"
+            g_val = effective_growth if effective_growth is not None else 0.0
+            mgn_txt = f" and {op_mgn:.1f}% operating margin" if op_mgn is not None else ""
+            explanation = (
+                f"Classified as a Stalwart because the company combines {scale_txt} with steady "
+                f"{g_val:.1%} growth{mgn_txt}—matching Lynch's ~10–12% reliable compounder profile rather than hyper-growth."
+            )
+
+        # 6. Slow Grower: Low single-digit growth (< 7%), typically mature dividend payers
+        else:
+            category = "slow_grower"
+            label = "Slow Grower"
+            short_label = "Slow Grower"
+            playbook = "Owned primarily for steady dividends and capital preservation—check payout ratio safety and avoid overpaying."
+
+            if effective_growth is not None:
+                reasons.append(f"Low structural growth ({effective_growth:.1%} < 7%)")
+            if div_yield is not None and div_yield > 0:
+                reasons.append(f"Dividend yield of {div_yield:.2f}%")
+            if payout_pct is not None and payout_pct > 0:
+                reasons.append(f"Dividend payout ratio of {payout_pct:.0f}%")
+            if ocf_v is not None and ocf_v > 0:
+                reasons.append(f"Steady cash generation ({self._format_currency(ocf_v)} OCF)")
+
+            g_txt = f"{effective_growth:.1%} growth" if effective_growth is not None else "low single-digit growth"
+            div_txt = (
+                f" alongside a {div_yield:.2f}% dividend yield"
+                if (div_yield is not None and div_yield >= 1.0)
+                else ""
+            )
+            explanation = (
+                f"Classified as a Slow Grower due to mature, low-single-digit expansion ({g_txt}){div_txt}. "
+                f"In Lynch's framework, Slow Growers are held mainly for reliable income rather than rapid share-price appreciation."
+            )
+
+        return {
+            "category": category,
+            "label": label,
+            "short_label": short_label,
+            "playbook": playbook,
+            "explanation": explanation,
+            "reasons": reasons,
+            "signals": signals_payload,
+        }
+

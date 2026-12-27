@@ -926,6 +926,13 @@ def test_computeReportFromRaw_includesPeterLynchBusinessPhase(calculator):
     assert bp["signals"]["is_decelerating"] is True
     assert bp["signals"]["is_inventory_outpacing_sales"] is True
 
+    lc = report["financials"]["derived_metrics"]["lynch_category"]
+    assert lc["category"] == "fast_grower"
+    assert lc["label"] == "Fast Grower"
+    assert "Fast Grower" in lc["explanation"]
+    assert len(lc["reasons"]) >= 1
+
+
 
 
 

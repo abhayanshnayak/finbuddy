@@ -8,7 +8,9 @@ import {
 } from 'lucide-react';
 import InfoTooltip from '../ui/InfoTooltip';
 import BusinessPhaseHelpDialog from '../ui/BusinessPhaseHelpDialog';
+import LynchCategoryHelpDialog from '../ui/LynchCategoryHelpDialog';
 import { getBusinessPhaseStyle } from '../../utils/businessPhaseStyles';
+import { getLynchCategoryStyle } from '../../utils/lynchCategoryStyles';
 import {
   formatPrice,
   formatPercent,
@@ -62,6 +64,9 @@ export default function ExecutiveVerdictStrip({ report }) {
   const businessPhase = derived.business_phase;
   const phaseStyle = getBusinessPhaseStyle(businessPhase?.phase);
   const PhaseIcon = phaseStyle.Icon;
+  const lynchCategory = derived.lynch_category;
+  const categoryStyle = getLynchCategoryStyle(lynchCategory?.category);
+  const CategoryIcon = categoryStyle.Icon;
 
   // Build horizontal price ladder markers when at least currentPrice and 1 valuation exist
   const ladderPoints = [
@@ -240,25 +245,42 @@ export default function ExecutiveVerdictStrip({ report }) {
               <span className="text-sm font-semibold text-ink">4-M Assessment Ready</span>
             )}
 
-            {businessPhase && businessPhase.phase !== 'unavailable' && (
+            {((lynchCategory && lynchCategory.category !== 'unavailable') ||
+              (businessPhase && businessPhase.phase !== 'unavailable')) && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span
-                  title={businessPhase.summary}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${phaseStyle.badgeClass}`}
-                >
-                  <PhaseIcon className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
-                  <span>{businessPhase.label}</span>
-                </span>
-                {businessPhase.watch_transition && (
-                  <span
-                    title={(businessPhase.watch_reasons || []).join(' ')}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30"
-                  >
-                    <Eye className="w-2.5 h-2.5 flex-shrink-0" aria-hidden="true" />
-                    <span>Watch</span>
+                {lynchCategory && lynchCategory.category !== 'unavailable' && (
+                  <span className="inline-flex items-center gap-1">
+                    <span
+                      title={lynchCategory.explanation}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${categoryStyle.badgeClass}`}
+                    >
+                      <CategoryIcon className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+                      <span>{lynchCategory.label}</span>
+                    </span>
+                    <LynchCategoryHelpDialog compact activeCategory={lynchCategory.category} />
                   </span>
                 )}
-                <BusinessPhaseHelpDialog compact activePhase={businessPhase.phase} />
+                {businessPhase && businessPhase.phase !== 'unavailable' && (
+                  <span className="inline-flex items-center gap-1">
+                    <span
+                      title={businessPhase.summary}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${phaseStyle.badgeClass}`}
+                    >
+                      <PhaseIcon className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+                      <span>{businessPhase.label}</span>
+                    </span>
+                    {businessPhase.watch_transition && (
+                      <span
+                        title={(businessPhase.watch_reasons || []).join(' ')}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30"
+                      >
+                        <Eye className="w-2.5 h-2.5 flex-shrink-0" aria-hidden="true" />
+                        <span>Watch</span>
+                      </span>
+                    )}
+                    <BusinessPhaseHelpDialog compact activePhase={businessPhase.phase} />
+                  </span>
+                )}
               </div>
             )}
           </div>

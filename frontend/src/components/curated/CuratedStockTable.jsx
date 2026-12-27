@@ -14,7 +14,9 @@ import {
 } from 'lucide-react';
 import InfoTooltip from '../ui/InfoTooltip';
 import BusinessPhaseHelpDialog from '../ui/BusinessPhaseHelpDialog';
+import LynchCategoryHelpDialog from '../ui/LynchCategoryHelpDialog';
 import { getBusinessPhaseStyle } from '../../utils/businessPhaseStyles';
+import { getLynchCategoryStyle } from '../../utils/lynchCategoryStyles';
 import CuratedBig4Cell from './CuratedBig4Cell';
 import { useAuth } from '../../context/authStore';
 import { useFavorites } from '../../context/favoritesStore';
@@ -245,6 +247,13 @@ export default function CuratedStockTable({
               const phaseStyle = getBusinessPhaseStyle(businessPhase?.phase);
               const PhaseIcon = phaseStyle.Icon;
 
+              const lynchCategory = company.lynch_category;
+              const hasLynchCategory = Boolean(
+                lynchCategory?.category && lynchCategory.category !== 'unavailable'
+              );
+              const categoryStyle = getLynchCategoryStyle(lynchCategory?.category);
+              const CategoryIcon = categoryStyle.Icon;
+
               return (
                 <tr
                   key={`${company.bucket_id}-${company.ticker}`}
@@ -344,6 +353,22 @@ export default function CuratedStockTable({
                             )}
                             <span>{isEstablished ? 'Established' : 'Future Potential'}</span>
                           </span>
+
+                          {hasLynchCategory && (
+                            <span className="inline-flex items-center gap-1">
+                              <span
+                                title={lynchCategory.explanation}
+                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${categoryStyle.badgeClass}`}
+                              >
+                                <CategoryIcon className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+                                <span>{lynchCategory.short_label || categoryStyle.shortLabel}</span>
+                              </span>
+                              <LynchCategoryHelpDialog
+                                compact
+                                activeCategory={lynchCategory.category}
+                              />
+                            </span>
+                          )}
 
                           {hasBusinessPhase && (
                             <span className="inline-flex items-center gap-1">
