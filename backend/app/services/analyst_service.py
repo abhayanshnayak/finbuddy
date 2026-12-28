@@ -17,24 +17,24 @@ from app.core.config import settings
 class AnalystService:
     # (model_name, thinking_level) chains ordered primary -> fallbacks
     QUALITATIVE_MODELS: List[Tuple[str, str]] = [
+        ("gemini-helium", "high"),
         ("gemini-4-hydrogen", "high"),
-        ("gemini-3.8-flash", "medium"),
         ("gemini-3.5-flash-lite", "medium"),
     ]
     BUSINESS_MODEL_MODELS: List[Tuple[str, str]] = [
+        ("gemini-helium", "high"),
         ("gemini-4-hydrogen", "high"),
-        ("gemini-3.8-flash", "medium"),
         ("gemini-3.5-flash-lite", "medium"),
     ]
     GROWTH_MODELS: List[Tuple[str, str]] = [
         ("gemini-3.5-flash-lite", "medium"),
-        ("gemini-3.8-flash", "medium"),
+        ("gemini-helium", "medium"),
         ("gemini-4-hydrogen", "high"),
     ]
     SENTIMENT_MODELS: List[Tuple[str, str]] = [
-        ("gemini-3.8-flash", "medium"),
-        ("gemini-3.5-flash-lite", "medium"),
+        ("gemini-helium", "medium"),
         ("gemini-4-hydrogen", "high"),
+        ("gemini-3.5-flash-lite", "medium"),
     ]
 
     def __init__(self, project_id: str = None, location: str = "us-central1"):

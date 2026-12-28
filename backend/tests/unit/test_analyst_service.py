@@ -46,7 +46,7 @@ def test_analyzeQualitativeValidResponse_returnsParsedDict(service, mocker_genai
     assert result == {"strengths": ["Strong brand"], "weaknesses": ["High debt"]}
     mocker_genai_client.models.generate_content.assert_called_once()
     call_kwargs = mocker_genai_client.models.generate_content.call_args.kwargs
-    assert call_kwargs["model"] == "gemini-4-hydrogen"
+    assert call_kwargs["model"] == "gemini-helium"
     assert call_kwargs["config"].response_mime_type == "application/json"
     assert _extract_thinking_level(call_kwargs["config"]) == "high"
 
@@ -82,8 +82,8 @@ def test_generateWithRetryAllModelsFail_returnsErrorDict(service, mocker_genai_c
         for call in mocker_genai_client.models.generate_content.call_args_list
     ]
     assert called_models == [
+        ("gemini-helium", "high"),
         ("gemini-4-hydrogen", "high"),
-        ("gemini-3.8-flash", "medium"),
         ("gemini-3.5-flash-lite", "medium"),
     ]
 
@@ -99,7 +99,7 @@ def test_analyzeGrowthCompanyFallbackOrder_triesAllModels(service, mocker_genai_
     ]
     assert called_models == [
         ("gemini-3.5-flash-lite", "medium"),
-        ("gemini-3.8-flash", "medium"),
+        ("gemini-helium", "medium"),
         ("gemini-4-hydrogen", "high"),
     ]
 
@@ -115,8 +115,8 @@ def test_generateWithRetry_recoversOnFallbackModel(service, mocker_genai_client)
 
     assert result == {"overview": "Recovered"}
     assert mocker_genai_client.models.generate_content.call_count == 2
-    assert mocker_genai_client.models.generate_content.call_args_list[0].kwargs["model"] == "gemini-4-hydrogen"
-    assert mocker_genai_client.models.generate_content.call_args_list[1].kwargs["model"] == "gemini-3.8-flash"
+    assert mocker_genai_client.models.generate_content.call_args_list[0].kwargs["model"] == "gemini-helium"
+    assert mocker_genai_client.models.generate_content.call_args_list[1].kwargs["model"] == "gemini-4-hydrogen"
 
 def test_analyzeQualitativePrompt_includesExhaustiveCompetitorFields(service, mocker_genai_client):
     mock_response = MagicMock()
@@ -155,7 +155,7 @@ def test_analyzeBusinessModelValidResponse_returnsParsedDictAndFormatsPrompt(ser
     assert result["earnings_divisions"][0]["name"] == "Intelligent Cloud"
 
     call_kwargs = mocker_genai_client.models.generate_content.call_args.kwargs
-    assert call_kwargs["model"] == "gemini-4-hydrogen"
+    assert call_kwargs["model"] == "gemini-helium"
     assert call_kwargs["config"].response_mime_type == "application/json"
     assert _extract_thinking_level(call_kwargs["config"]) == "high"
 
@@ -178,8 +178,8 @@ def test_analyzeBusinessModelFallbackOrder_triesAllModels(service, mocker_genai_
         for call in mocker_genai_client.models.generate_content.call_args_list
     ]
     assert called_models == [
+        ("gemini-helium", "high"),
         ("gemini-4-hydrogen", "high"),
-        ("gemini-3.8-flash", "medium"),
         ("gemini-3.5-flash-lite", "medium"),
     ]
 
@@ -236,7 +236,7 @@ def test_fetchEmployeeSentiment_enablesGoogleSearchAndExtractsGroundingMetadata(
     assert result["grounding_sources"][0]["title"] == "Glassdoor - Apple Reviews"
 
     call_kwargs = mocker_genai_client.models.generate_content.call_args.kwargs
-    assert call_kwargs["model"] == "gemini-3.8-flash"
+    assert call_kwargs["model"] == "gemini-helium"
     config = call_kwargs["config"]
     assert config.response_mime_type is None
     assert config.tools is not None and len(config.tools) == 1
@@ -255,7 +255,7 @@ def test_fetchEmployeeSentimentFallbackOrder_triesAllModels(service, mocker_gena
         for call in mocker_genai_client.models.generate_content.call_args_list
     ]
     assert called_models == [
-        ("gemini-3.8-flash", "medium"),
-        ("gemini-3.5-flash-lite", "medium"),
+        ("gemini-helium", "medium"),
         ("gemini-4-hydrogen", "high"),
+        ("gemini-3.5-flash-lite", "medium"),
     ]
