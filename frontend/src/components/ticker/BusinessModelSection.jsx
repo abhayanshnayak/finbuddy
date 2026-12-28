@@ -63,6 +63,45 @@ function parseNumericPct(val) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function toDisplayText(val) {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+    return String(val);
+  }
+  if (Array.isArray(val)) {
+    return val.map(toDisplayText).filter(Boolean).join(', ');
+  }
+  if (typeof val === 'object') {
+    const title = val.metric || val.title || val.name || val.label || val.item;
+    const body = val.context || val.description || val.details || val.summary || val.value || val.url;
+    if (title && body) return `${title}: ${body}`;
+    if (title) return String(title);
+    if (body) return String(body);
+    return Object.values(val)
+      .map(toDisplayText)
+      .filter(Boolean)
+      .join(' — ');
+  }
+  return '';
+}
+
+function normalizeWatchItem(item) {
+  if (typeof item === 'string' || typeof item === 'number') {
+    return { heading: null, body: String(item) };
+  }
+  if (item && typeof item === 'object' && !Array.isArray(item)) {
+    const heading = item.metric || item.title || item.name || item.label || null;
+    const body = item.context || item.description || item.details || item.why_it_matters || item.summary || '';
+    if (heading || body) {
+      return {
+        heading: heading ? toDisplayText(heading) : null,
+        body: toDisplayText(body),
+      };
+    }
+  }
+  return { heading: null, body: toDisplayText(item) };
+}
+
 function getRoleBadgeClass(role = '') {
   const r = role.toLowerCase();
   if (r.includes('cash cow') || r.includes('profit')) {
@@ -815,15 +854,27 @@ export default function BusinessModelSection({
                     <span>What to Watch on Earnings Day</span>
                   </h3>
                   <ul className="space-y-2">
-                    {watchItems.map((item, idx) => (
-                      <li
-                        key={idx}
-                        className="flex items-start gap-2.5 text-sm text-ink-secondary leading-relaxed"
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-brand flex-shrink-0 mt-2" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
+                    {watchItems.map((rawItem, idx) => {
+                      const item = normalizeWatchItem(rawItem);
+                      if (!item.heading && !item.body) return null;
+                      return (
+                        <li
+                          key={idx}
+                          className="flex items-start gap-2.5 text-sm text-ink-secondary leading-relaxed"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-brand flex-shrink-0 mt-2" />
+                          <span>
+                            {item.heading && (
+                              <strong className="font-semibold text-ink">
+                                {item.heading}
+                                {item.body ? ': ' : ''}
+                              </strong>
+                            )}
+                            {item.body}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}
@@ -839,14 +890,18 @@ export default function BusinessModelSection({
                     Filings &amp; Earnings Disclosures Referenced
                   </h3>
                   <ul className="flex flex-wrap gap-1.5">
-                    {sourcesReferenced.map((src, idx) => (
-                      <li
-                        key={idx}
-                        className="text-xs px-2.5 py-1 rounded-md bg-subtle text-ink-secondary border border-line"
-                      >
-                        {src}
-                      </li>
-                    ))}
+                    {sourcesReferenced.map((src, idx) => {
+                      const text = toDisplayText(src);
+                      if (!text) return null;
+                      return (
+                        <li
+                          key={idx}
+                          className="text-xs px-2.5 py-1 rounded-md bg-subtle text-ink-secondary border border-line"
+                        >
+                          {text}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}
